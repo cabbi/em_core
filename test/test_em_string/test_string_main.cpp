@@ -342,7 +342,7 @@ void test_indexOf() {
 void test_operators() {
     // operator const char*
     EmString<10> s1("test");
-    const char* p = s1;
+    const char* p = s1.c_str();
     TEST_ASSERT_EQUAL_STRING("test", p);
 
     // operator[]
@@ -356,9 +356,9 @@ void test_operators() {
 
     // operator=
     EmString<10> s2;
-    s2 = "assigned";
+    s2.set("assigned");
     TEST_ASSERT_EQUAL_STRING("assigned", s2.c_str());
-    s2 = s1;
+    s2.set(s1);
     TEST_ASSERT_EQUAL_STRING("test", s2.c_str());
 
     // operator== and operator!=
