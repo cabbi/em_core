@@ -1,4 +1,3 @@
-#include "em_log.h"
 #include "em_json_reader.h"
 
 bool EmJsonReader::findMatchingScope_(const char* startPtr,
@@ -76,35 +75,6 @@ bool EmJsonReader::getString(const char* key,
         dest[copyLen] = '\0';
         success = true;
     });
-    return success;
-}
-
-bool EmJsonReader::getInt(const char* key, int32_t& outValue, const EmJsonInnerObj& scope) const {
-    bool success = false;
-
-    findObjectMember(key, scope, [&](const char* valuePtr) {
-            char* endPtr = nullptr;
-            long value = strtol(valuePtr, &endPtr, 10);
-            if (endPtr == valuePtr) {
-                return;
-            }
-            while (*endPtr == ' ' ||
-                   *endPtr == '\t' ||
-                   *endPtr == '\r' ||
-                   *endPtr == '\n') {
-                ++endPtr;
-            }
-
-            if (*endPtr != ',' &&
-                *endPtr != '}' &&
-                *endPtr != ']') {
-                return;
-            }
-
-            outValue =static_cast<int32_t>(value);
-            success = true;
-        });
-
     return success;
 }
 
@@ -196,19 +166,16 @@ bool EmJsonReader::getTagValue(const char* key, EmTagValue& dest, const EmJsonIn
         case EmJsonValueType::Integer: {
                 int32_t value;
                 getInt(key, value, scope);
-                logDebug<100>("Json", "getTagValue(%s, %d) [INT]",key, value);                 
                 res = dest.setValue(static_cast<EmIntType>(value), true);                
             } break;
         case EmJsonValueType::Real: {
                 float value;
                 getFloat(key, value, scope);
-                logDebug<100>("Json", "getTagValue(%s, %g) [FLOAT]",key, value);                 
                 res = dest.setValue(value, true);
             } break;
         case EmJsonValueType::Bool: {
                 bool value;
                 getBool(key, value, scope);
-                logDebug<100>("Json", "getTagValue(%s, %s) [BOOL]",key, value?"TRUE":"FALSE");                 
                 res = dest.setValue(value, true);
             } break;
         case EmJsonValueType::Timestamp: {
@@ -296,11 +263,11 @@ EmJsonValueType EmJsonReader::getValueType(const char* key, const EmJsonInnerObj
 }
 
 bool EmJsonReader::getNestedObject(const char* parentKey,
-                                   EmJsonInnerObj& outDict,
+                                   EmJsonInnerObj& outObject,
                                    const EmJsonInnerObj& parentScope) const {
     bool success = false;
     findObjectMember(parentKey, parentScope, [&](const char* valuePtr) {
-        success = findMatchingScope_(valuePtr, '{', '}', outDict);
+        success = findMatchingScope_(valuePtr, '{', '}', outObject);
     });
 
     return success;

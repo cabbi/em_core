@@ -347,6 +347,58 @@ public:
     }
 };
 
+// A simple string array implementation
+template<size_t strCount, size_t strCapacity>
+class EmStringArray {
+public:    
+    EmStringArray() {
+        memset(m_storage, 0, sizeof(m_storage));
+    }
+
+    // Returns the string content at index (0 based!)
+    const char* operator[](size_t index) const {
+        if (index >= strCount) {
+            return nullptr;
+        }
+        return m_storage[index];
+    }
+
+    // Sets a string value
+    bool set(size_t index, const EmStringBase& value) {
+        return set(index, value.c_str());
+    }
+
+    // Sets a string value
+    bool set(size_t index, const char* value) {
+        if (index >= strCount) {
+            return false;
+        }
+        strncpy(&m_storage[index], value, strCapacity);
+        &m_storage[index][strCapacity] = '\0';
+    }
+
+    // Gets a string value
+    bool get(size_t index, EmStringBase& value) {
+        return value.set(buffer(index));
+    }
+
+    // Returns the entire string array buffer
+    char* buffer() {
+        return &m_storage[0][0];
+    }
+
+    // Returns the string buffer at index
+    char* buffer(size_t index) {
+        if (index >= strCount) {
+            return nullptr;
+        }
+        return &m_storage[index][0];
+    }
+
+protected:
+    char m_storage[strCount][strCapacity+1]; // Fixed-size memory block
+};
+
 inline bool operator==(const EmStringBase& a, const EmStringBase& b) {
     return a.equals(b, true);
 }
