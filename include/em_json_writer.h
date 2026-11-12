@@ -96,7 +96,7 @@ public:
             currentStructureType() == EmJsonStructureType::Object) {
             return false;
         }
-        if (m_target.append("{", false) != EmStrResult::success) {
+        if (m_target.appendFormat(false, "%s{", prefix_()) != EmStrResult::success) {
             return false;
         }
         markElementWritten_(false);
@@ -144,7 +144,7 @@ public:
             currentStructureType() == EmJsonStructureType::Object) {
             return false;
         }
-        if (m_target.append("[", false) != EmStrResult::success) {
+        if (m_target.appendFormat(false, "%s[", prefix_()) != EmStrResult::success) {
             return false;
         }
         markElementWritten_(false);
@@ -453,7 +453,7 @@ protected:
         if (res != EmStrResult::success) {
             return false;
         }
-        if (!appendArrayItems(args...) ||
+        if (!appendArrayItems_(args...) ||
             m_target.append("]") != EmStrResult::success) {
             // Restore previous content
             m_target.setLen(len);
@@ -634,7 +634,7 @@ protected:
     }
 
     // Fallback base case for completely empty string arrays e.g. addStrArray("empty")
-    bool appendStrArrayItems_(bool& hasElements, bool discardNullsOrEmpty) {
+    bool appendStrArrayItems_(bool& /*hasElements*/, bool /*discardNullsOrEmpty*/) {
         return true;
     } 
 
