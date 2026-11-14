@@ -3,14 +3,10 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-#include <stdarg.h>
 
 #include "em_defs.h"
-#include "em_iterator.h"
-#include "em_auto_ptr.h"
 
 
 // The get methods result.

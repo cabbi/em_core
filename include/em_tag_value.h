@@ -49,7 +49,7 @@ using EmBoolType  = bool;
 using EmIntType   = typename std::conditional<is_64bit, int64_t, int32_t>::type;
 using EmUIntType  = typename std::conditional<is_64bit, uint64_t, uint32_t>::type;
 using EmRealType  = typename std::conditional<is_64bit, double, float>::type;
-using EmEpochType = typename std::conditional<is_64bit, EmEpoch64, EmEpoch32>::type;
+using EmEpochType = EmEpoch;
 
 // Forward declaration
 class EmTagValueBuffer;
@@ -339,7 +339,7 @@ public:
             case EmTagValueType::vt_int:       return this->m_value.as_int == other.m_value.as_int;
             case EmTagValueType::vt_uint:      return this->m_value.as_uint == other.m_value.as_uint;
             case EmTagValueType::vt_real:      return this->m_value.as_real == other.m_value.as_real;
-            case EmTagValueType::vt_epoch:     return this->m_value.as_epoch == other.m_value.as_epoch; // Richiede operator== su EmEpoch64/32
+            case EmTagValueType::vt_epoch:     return this->m_value.as_epoch == other.m_value.as_epoch;
         }
         return false;
     }
@@ -388,6 +388,31 @@ public:
             return false;
         }
         return !(*this >= other);
+    }
+
+    const char* toString(EmStringBase& str) const {
+        MUTEX_LOCK;
+        switch (m_type) {
+            case EmTagValueType::vt_bool:  
+                str.format("%s", m_value.as_bool ? "true" : "false");
+                break;
+            case EmTagValueType::vt_int:   
+                str.format("%d", m_value.as_int);
+                break;
+            case EmTagValueType::vt_uint:  
+                str.format("%ud", m_value.as_uint);
+                break;
+            case EmTagValueType::vt_real:  
+                str.format("%g", m_value.as_real);
+                break;
+            case EmTagValueType::vt_epoch: 
+                str.toTimestamp(m_value.as_epoch);
+                break;
+            case EmTagValueType::vt_undefined:
+                str.set("<undefined>");
+                break;
+        }
+        return str.c_str();
     }
 
 protected:

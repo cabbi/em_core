@@ -3,6 +3,7 @@
 
 #include "em_defs.h"
 #include "em_value.h"
+#include "em_iterator.h"
 
 
 // The flags assigned to each synchronized item
@@ -236,10 +237,13 @@ protected:
 // The simple array priority based values synchronization class.
 // The values order is set as the priority, the first that
 // changes sets other values.
+// NOTE:
+// This class has a single iterator so it does NOT support concurrency.
 template <class EmSyncItemOfT, class T, uint8_t size>
 class EmSimpleSyncValue: public EmSyncValues<EmSyncItemOfT, T> {
 public:
-    EmSimpleSyncValue(EmSyncItemOfT* firstItem, ...) {
+    EmSimpleSyncValue(EmSyncItemOfT* firstItem, ...) 
+     : m_iterator(m_items, size) {
         m_items[0] = firstItem;
         va_list args;
         va_start(args, firstItem);
@@ -252,11 +256,12 @@ public:
     virtual ~EmSimpleSyncValue() = default;
 
     virtual EmIterator<EmSyncItemOfT>& iterator(bool reset) override {
-        return new EmArrayIterator<EmSyncItemOfT>(m_items, size);
+        return m_iterator;
     }
 
 protected:
     EmSyncItemOfT* m_items[size];
+    EmArrayIterator<EmSyncItemOfT> m_iterator;
 };
 
 #endif
