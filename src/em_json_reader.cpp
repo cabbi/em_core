@@ -78,6 +78,22 @@ bool EmJsonReader::getString(const char* key,
     return success;
 }
 
+bool EmJsonReader::getItemAsString(const char* key, char* dest, size_t destMaxLen, EmJsonValueType& type, const EmJsonInnerObj& scope) const {
+    if (!dest || destMaxLen == 0) {
+        return false;
+    }
+
+    EmJsonStringView view;
+    type = getValueType(key, view, scope);
+    if (type == EmJsonValueType::Undefined ||
+        destMaxLen < view.length) {
+        return false;
+    }
+    memcpy(dest, view.data, view.length);
+    dest[view.length] = '\0';
+    return true;
+}
+
 bool EmJsonReader::getFloat(const char* key, float& outValue, const EmJsonInnerObj& scope) const {
     bool success = false;
     findObjectMember(key, scope, [&](const char* valuePtr) {
@@ -190,7 +206,7 @@ bool EmJsonReader::getTagValue(const char* key, EmTagValue& dest, const EmJsonIn
     return res;
 }
 
-EmJsonValueType EmJsonReader::getValueType(const char* key, const EmJsonInnerObj& scope) const {
+EmJsonValueType EmJsonReader::getValueType_(const char* key, EmJsonStringView* strView, const EmJsonInnerObj& scope) const {
     EmJsonValueType result = EmJsonValueType::Undefined;
     findObjectMember(key, scope, [&](const char* valptr) {
             const char firstChar = *valptr;
@@ -199,8 +215,14 @@ EmJsonValueType EmJsonReader::getValueType(const char* key, const EmJsonInnerObj
                 EmJsonStringView view;
                 if (extractStringView_(valptr, view) &&
                     isTimestampString_(view)) {
+                    if (strView != nullptr) {
+                        *strView = view;
+                    }
                     result = EmJsonValueType::Timestamp;
                 } else {
+                    if (strView != nullptr) {
+                        *strView = view;
+                    }
                     result = EmJsonValueType::String;
                 }
                 return;
@@ -209,12 +231,26 @@ EmJsonValueType EmJsonReader::getValueType(const char* key, const EmJsonInnerObj
             // Object
             if (firstChar == '{') {
                 result = EmJsonValueType::Object;
+                if (strView != nullptr) {
+                    EmJsonInnerObj objScope;
+                    if (findMatchingScope_(valptr, '{', '}', objScope)) {
+                        strView->data = valptr;
+                        strView->length = objScope.endIdx-objScope.startIdx+1;
+                    }
+                }
                 return;
             }
 
             // Array
             if (firstChar == '[') {
                 result = EmJsonValueType::Array;
+                if (strView != nullptr) {
+                    EmJsonInnerObj objScope;
+                    if (findMatchingScope_(valptr, '[', ']', objScope)) {
+                        strView->data = valptr;
+                        strView->length = objScope.endIdx-objScope.startIdx+1;
+                    }
+                }
                 return;
             }
 
@@ -222,6 +258,10 @@ EmJsonValueType EmJsonReader::getValueType(const char* key, const EmJsonInnerObj
             if (strncmp(valptr, "null", 4) == 0)
             {
                 result = EmJsonValueType::Null;
+                if (strView != nullptr) {
+                    strView->data = valptr;
+                    strView->length = 4;
+                }
                 return;
             }
 
@@ -229,6 +269,10 @@ EmJsonValueType EmJsonReader::getValueType(const char* key, const EmJsonInnerObj
             if (strncmp(valptr, "true", 4) == 0 ||
                 strncmp(valptr, "false", 5) == 0) {
                 result = EmJsonValueType::Bool;
+                if (strView != nullptr) {
+                    strView->data = valptr;
+                    strView->length = valptr[0]=='t' ? 4 : 5;
+                }
                 return;
             }
 
@@ -248,13 +292,28 @@ EmJsonValueType EmJsonReader::getValueType(const char* key, const EmJsonInnerObj
                        *p != '\n') {
                     if (*p == '.' ||
                         *p == 'e' ||
-                        *p == 'E') {
+                        *p == 'E') {                            
                         result = EmJsonValueType::Real;
+                        if (strView != nullptr) {
+                            while (*p &&
+                                   *p != ',' &&
+                                   *p != '}' &&
+                                   *p != ']' &&
+                                   *p != ' ' &&
+                                   *p != '\r' &&
+                                   *p != '\n') ++p;
+                            strView->data = valptr;
+                            strView->length = p - valptr;
+                        }
                         return;
                     }
                     ++p;
                 }
                 result = EmJsonValueType::Integer;
+                if (strView != nullptr) {
+                    strView->data = valptr;
+                    strView->length = p - valptr;
+                }
                 return;
             }
         });

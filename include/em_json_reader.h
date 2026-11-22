@@ -57,7 +57,12 @@ public:
     EmJsonReader(const EmStringBase& jsonStr)
      : EmJsonReader(jsonStr.c_str()) {}
 
-    EmJsonValueType getValueType(const char* key, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
+    EmJsonValueType getValueType(const char* key, const EmJsonInnerObj& scope = EmJsonInnerObj()) const {
+        return getValueType_(key, nullptr, scope);
+    }
+    EmJsonValueType getValueType(const char* key, EmJsonStringView& strView, const EmJsonInnerObj& scope = EmJsonInnerObj()) const {
+        return getValueType_(key, &strView, scope);
+    }
 
     bool getString(const char* key, char* dest, size_t destMaxLen, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
     bool getString(const char* key, EmStringBase& dest, const EmJsonInnerObj& scope = EmJsonInnerObj()) const {
@@ -72,6 +77,12 @@ public:
     template<typename T>
     bool getEpoch(const char* key, EmEpochBase<T>& dest, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
 
+    // Get the object item as string (e.g. an array will be returned as the entire array string)
+    bool getItemAsString(const char* key, char* dest, size_t destMaxLen, EmJsonValueType& type, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
+    bool getItemAsString(const char* key, EmStringBase& dest, EmJsonValueType& type, const EmJsonInnerObj& scope = EmJsonInnerObj()) const {
+        return getItemAsString(key, dest.buffer(), dest.capacity(), type, scope);
+    }
+    
     bool getNestedObject(const char* parentKey,
                          EmJsonInnerObj& outObject,
                          const EmJsonInnerObj& parentScope = EmJsonInnerObj()) const;
@@ -127,7 +138,7 @@ public:
         if (!destArray || maxStrings == 0 || stringBufferSize == 0) return 0;
 
         size_t count = 0;
-        forEachArrayString(arrayScope, [destArray, maxStrings, stringBufferSize, &count](EmJsonStringView strView) -> bool {
+        forEachArrayString_(arrayScope, [destArray, maxStrings, stringBufferSize, &count](EmJsonStringView strView) -> bool {
             if (count < maxStrings) {
                 // Calculate pointer location for current row: destArray[count]
                 char* targetRow = destArray + (count * stringBufferSize);
@@ -215,19 +226,15 @@ public:
 
     // Iterate array elements of string type
     template<typename F>
-    bool forEachArrayString(const EmJsonInnerObj& arrayScope, F callback) const {
-        return forEachArrayElement(arrayScope, [this, callback](const EmJsonInnerObj& element) {
-            EmJsonStringView str;
-            if (!elementToStringView_(element, str.data, str.length)) {
-                // Not a string, continue iteration but skip callback
-                return true;
-            }
-            return callback(str);
+    bool forEachArrayString(const EmJsonInnerObj& arrayScope, EmStringBase& strBuf, F callback) const {
+        return forEachArrayString_(arrayScope, [this, callback, &strBuf](EmJsonStringView strView) {
+            strBuf.set(strView.data, strView.length);
+            return callback(strBuf.c_str());
         });
     }
     template<typename F>
-    bool forEachRootArrayString(F callback) const {
-        return forEachArrayString(EmJsonInnerObj(), callback);
+    bool forEachRootArrayString(EmStringBase& strBuf, F callback) const {
+        return forEachArrayString(EmJsonInnerObj(), strBuf, callback);
     }
 
     // Iterate array elements of boolean type
@@ -307,6 +314,33 @@ public:
         return findObjectMember(key, EmJsonInnerObj(), callback);
     }
 
+    // Iterates all object keys
+    //
+    // Example:
+    //   EmJsonReader jsonReader(payload);        
+    //   jsonReader.forEachRootObjectKey([&iotInterface, &jsonReader](const char* key) -> bool {
+    //        // Get out a float value of this key
+    //        float value;
+    //        if (jsonReader.getFloat(key, value) &&
+    //            // To something with this value                
+    //        } else {
+    //            // Cannot get float value out of this key!
+    //        }       
+    //        return true; // Move to next key
+    //    });
+    template<typename F>
+    bool forEachObjectKey(const EmJsonInnerObj& objectScope, EmStringBase& keyBuf, F callback) const {
+        return forEachObjectMember(objectScope, [&keyBuf, &callback](EmJsonStringView keyView, const char* /*valuePtr*/) {
+            keyBuf.set(keyView.data, keyView.length);
+            return callback(keyBuf.c_str());
+    });
+}
+    // Iterates all root object keys
+    template<typename F>
+    bool forEachRootObjectKey(EmStringBase& keyBuf, F callback) const {
+        return forEachObjectKey(getRootScope_(), keyBuf, callback);
+    }
+
     // Iterates all object members
     template<typename F>
     bool forEachObjectMember(const EmJsonInnerObj& objectScope, F callback) const;
@@ -314,12 +348,26 @@ public:
     // Iterates all root object members
     template<typename F>
     bool forEachRootObjectMember(F callback) const {
-        return forEachObjectMember(EmJsonInnerObj(), callback);
+        return forEachObjectMember(getRootScope_(), callback);
     }
 
 protected:
     EmJsonInnerObj getRootScope_() const {
         return EmJsonInnerObj(0, m_jsonLen - 1);
+    }
+
+    EmJsonValueType getValueType_(const char* key, EmJsonStringView* strView, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
+
+    template<typename F>
+    bool forEachArrayString_(const EmJsonInnerObj& arrayScope, F callback) const {
+        return forEachArrayElement(arrayScope, [this, callback](const EmJsonInnerObj& element) {
+            EmJsonStringView strView;
+            if (!elementToStringView_(element, strView.data, strView.length)) {
+                // Not a string, continue iteration but skip callback
+                return true;
+            }
+            return callback(strView);
+        });
     }
 
     bool findMatchingScope_(const char* startPtr,
