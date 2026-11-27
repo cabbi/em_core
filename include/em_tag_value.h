@@ -154,27 +154,27 @@ public:
 
     EmBoolType asBool() const {
         MUTEX_LOCK;
-        return m_value.as_bool;
+        return static_cast<EmBoolType>(m_value.as_bool);
     }
 
     EmIntType asInt() const {
         MUTEX_LOCK;
-        return m_value.as_int;
+        return static_cast<EmIntType>(m_value.as_int);
     }
 
     EmUIntType asUInt() const {
         MUTEX_LOCK;
-        return m_value.as_uint;
+        return static_cast<EmUIntType>(m_value.as_uint);
     }
 
     EmRealType asReal() const {
         MUTEX_LOCK;
-        return m_value.as_real;
+        return static_cast<EmRealType>(m_value.as_real);
     }
 
     EmEpochType asEpoch() const {
         MUTEX_LOCK;
-        return m_value.as_epoch;
+        return static_cast<EmEpochType>(m_value.as_epoch);
     }
 
     EmGetValueResult getValue(EmTagValue& value) const {

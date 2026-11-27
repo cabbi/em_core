@@ -181,23 +181,35 @@ bool EmJsonReader::getTagValue(const char* key, EmTagValue& dest, const EmJsonIn
     switch (valueType){
         case EmJsonValueType::Integer: {
                 int32_t value;
-                getInt(key, value, scope);
-                res = dest.setValue(static_cast<EmIntType>(value), true);                
+                if (getInt(key, value, scope)) {
+                    res = dest.setValue(static_cast<EmIntType>(value), true);
+                } else {
+                    res = false;
+                }                
             } break;
         case EmJsonValueType::Real: {
                 float value;
-                getFloat(key, value, scope);
-                res = dest.setValue(value, true);
+                if (getFloat(key, value, scope)) {
+                    res = dest.setValue(value, true);
+                } else {
+                    res = false;
+                }                
             } break;
         case EmJsonValueType::Bool: {
                 bool value;
-                getBool(key, value, scope);
-                res = dest.setValue(value, true);
+                if (getBool(key, value, scope)) {
+                    res = dest.setValue(value, true);
+                } else {
+                    res = false;
+                }                
             } break;
         case EmJsonValueType::Timestamp: {
                 EmEpoch value;
-                getEpoch(key, value, scope);
-                res = dest.setEpoch(value, true);
+                if (getEpoch(key, value, scope)) {
+                    res = dest.setEpoch(value, true);
+                } else {
+                    res = false;
+                }                
             } break;
         default:
             res = false;
