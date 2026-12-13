@@ -5,7 +5,7 @@ bool EmJsonReader::findMatchingScope_(const char* startPtr,
                                       char closeChar,
                                       EmJsonInnerObj& outScope) const
 {
-    if (!startPtr || *startPtr != openChar) {
+    if (!m_jsonStr || !startPtr || *startPtr != openChar) {
         return false;
     }
 
@@ -53,7 +53,7 @@ bool EmJsonReader::getString(const char* key,
                              char* dest,
                              size_t destMaxLen,
                              const EmJsonInnerObj& scope) const {
-    if (!dest || destMaxLen == 0) {
+    if (!m_jsonStr || !dest || destMaxLen == 0) {
         return false;
     }
 

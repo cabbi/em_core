@@ -143,7 +143,7 @@ void EmHardwareSerial::flush(bool txOnly) {
     if (!txOnly) {
         while (read() >= 0);
     }
-    uart_wait_tx_done(m_uartNum, portMAX_DELAY);
+    uart_wait_tx_done(m_uartNum, pdMS_TO_TICKS(200));
 }
 
 void EmHardwareSerial::end() {

@@ -163,7 +163,7 @@ public:
     EmSyncValues() = default;
     virtual ~EmSyncValues() = default;
 
-    virtual EmIterator<EmSyncItemOfT>& iterator(bool reset) = 0;
+    virtual EmIteratorSession<EmSyncItemOfT> iterator() = 0;
 
     virtual void update() override {
         doSync();
@@ -180,10 +180,12 @@ public:
     virtual bool setValue(const T& value, bool doSyncNow) {
         m_currentValue = value;
         // Set pending write for all items that can be written
-        EmIterator<EmSyncItemOfT>& it = iterator(true);
-        EmSyncItemOfT* pItem = nullptr;
-        while (it.next(pItem)) {
-            pItem->setPendingWrite(true);
+        {
+            EmIteratorSession<EmSyncItemOfT> it = iterator();
+            EmSyncItemOfT* pItem = nullptr;
+            while (it.next(pItem)) {
+                pItem->setPendingWrite(true);
+            }
         }
         // Synch requested?
         if (doSyncNow) {
@@ -193,7 +195,7 @@ public:
     }
 
     virtual bool doSync() {
-        EmIterator<EmSyncItemOfT>& it = iterator(true);
+        EmIteratorSession<EmSyncItemOfT> it = iterator();
         EmSyncItemOfT* pItem = nullptr;
         while (it.next(pItem)) {
             switch (pItem->checkNewValue(this->m_currentValue)) {
@@ -255,13 +257,14 @@ public:
 
     virtual ~EmSimpleSyncValue() = default;
 
-    virtual EmIterator<EmSyncItemOfT>& iterator(bool reset) override {
-        return m_iterator;
+    virtual EmIteratorSession<EmSyncItemOfT> iterator() override {
+        return EmIteratorSession(m_iterator, m_mutex);
     }
 
 protected:
     EmSyncItemOfT* m_items[size];
     EmArrayIterator<EmSyncItemOfT> m_iterator;
+    EmMutex m_mutex;
 };
 
 #endif

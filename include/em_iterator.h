@@ -2,6 +2,7 @@
 #define __EM_ITERATOR_H__
 
 #include <stddef.h>
+#include "em_threading.h"
 
 // The abstract iterator class.
 template<class T> 
@@ -17,6 +18,35 @@ public:
     virtual void reset() = 0;
 };
 
+// A thread safe iterator session avoiding simultaneous usage
+template <class T>
+class EmIteratorSession: public EmIterator<T> {
+public:
+    EmIteratorSession(EmIterator<T>& it, EmMutex& mutex)
+        : m_it(it), m_lock(mutex) {}
+
+    EmIteratorSession(EmIteratorSession&&) noexcept = default;
+    EmIteratorSession& operator=(EmIteratorSession&&) noexcept = default;
+
+    EmIteratorSession(const EmIteratorSession&) = delete;
+    EmIteratorSession& operator=(const EmIteratorSession&) = delete;
+
+    bool next(T*& pItem) {
+        return m_it.next(pItem);
+    }
+
+    bool next(const T*& pItem) {
+        return m_it.next(pItem);
+    }
+
+    void reset() {
+        m_it.reset();
+    }
+
+private:
+    EmIterator<T>& m_it;
+    std::unique_lock<std::mutex> m_lock;
+};
 
 template<class T>
 class EmArrayIterator : public EmIterator<T> {

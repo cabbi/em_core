@@ -179,6 +179,7 @@ class EmTagSyncGroup: public EmTagSyncGroupBase,
                       public EmSyncValues<EmTagBase, EmTagValue> {
 protected:
     EmList<EmTagBase> m_tagList;
+    EmMutex m_mutex;
     EmListIterator<EmTagBase> m_iterator;
 
 public:
@@ -192,11 +193,8 @@ public:
         return first ? first->getId() : nullptr;
     }
 
-    virtual EmIterator<EmTagBase>& iterator(bool reset) override {
-        if (reset) {
-            m_iterator.reset();
-        }
-        return m_iterator;
+    virtual EmIteratorSession<EmTagBase> iterator() override {
+        return EmIteratorSession<EmTagBase>(m_iterator, m_mutex);
     }
 
     virtual void update() override {

@@ -196,7 +196,7 @@ public:
     template<typename F>
     bool forEachArrayObject(const EmJsonInnerObj& arrayScope, F callback) const {
         return forEachArrayElement(arrayScope, [this, callback](const EmJsonInnerObj& element) -> bool {
-            if (m_jsonStr[element.startIdx] != '{') {
+            if (!m_jsonStr || m_jsonStr[element.startIdx] != '{') {
                 // Not an object, continue iteration but skip callback
                 return true;
             }
@@ -379,7 +379,7 @@ protected:
     bool elementToStringView_(const EmJsonInnerObj& element,
                               const char*& ptr,
                               size_t& len) const {
-        if (m_jsonStr[element.startIdx] != '"') {
+        if (!m_jsonStr || m_jsonStr[element.startIdx] != '"') {
             return false;
         }
 
@@ -426,6 +426,9 @@ protected:
     }
 
     bool elementToBool_(const EmJsonInnerObj& element, bool& value) const {
+        if (!m_jsonStr) {
+            return false;
+        }
         const char* ptr = m_jsonStr + element.startIdx;
         if (strncmp(ptr, "true", 4) == 0 &&
             isJsonDelimiter_(ptr[4])) {
@@ -443,6 +446,9 @@ protected:
     template<typename T>
     bool elementToInteger_(const EmJsonInnerObj& element,
                            T& value) const {
+        if (!m_jsonStr) {
+            return false;
+        }
         const char* ptr = m_jsonStr + element.startIdx;
         char* endPtr = NULL;
         long v = strtol(ptr, &endPtr, 10);
@@ -460,8 +466,10 @@ protected:
     template<typename T>
     bool elementToFloat_(const EmJsonInnerObj& element,
                          T& value) const {
-        const char* ptr =
-            m_jsonStr + element.startIdx;
+        if (!m_jsonStr) {
+            return false;
+        }
+        const char* ptr = m_jsonStr + element.startIdx;
         char* endPtr = NULL;
         double v = strtod(ptr, &endPtr);
         
@@ -618,6 +626,10 @@ inline bool EmJsonReader::getEpoch(const char* key, EmEpochBase<T>& dest, const 
 
 template<typename F>
 inline bool EmJsonReader::forEachArrayElement(const EmJsonInnerObj& arrayScope, F callback) const {
+    if (!m_jsonStr) {
+        return false;
+    }
+
     const EmJsonInnerObj actualScope = arrayScope.isValid() ? arrayScope : getRootScope_();
 
     size_t pos = actualScope.startIdx + 1; // skip '['
@@ -723,7 +735,7 @@ inline bool EmJsonReader::forEachArrayElement(const EmJsonInnerObj& arrayScope, 
 
 template<typename F>
 inline bool EmJsonReader::forEachObjectMember(const EmJsonInnerObj& objectScope, F callback) const {
-    if (!objectScope.isValid()) {
+    if (!m_jsonStr || !objectScope.isValid()) {
         return true;
     }
 
