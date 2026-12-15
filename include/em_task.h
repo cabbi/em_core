@@ -167,8 +167,11 @@ public:
         return status() == EmTaskStatus::stopped;
     }
 
-    // Brutally kills the task immediately. 
+    // Brutally kills the task immediately.
     // Task function execution is stopped immediately.
+    // WARNING: no destructors run inside the killed task: any mutex it holds stays
+    //          locked forever (deadlocking other tasks) and heap memory it owns leaks.
+    //          Prefer 'stop()', use 'kill()' only as a last resort.
     void kill() {
         TaskHandle_t handle = m_taskHandle.load();
         if (handle != nullptr) {

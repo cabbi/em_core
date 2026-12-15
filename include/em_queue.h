@@ -24,42 +24,42 @@ public:
     // Push item to the queue.
     //
     // If the queue size exceeds maxSize, the oldest item is removed.
-    void push(T& item, bool takeOwnership) {
+    // NOTE: with takeOwnership == true a copy of 'item' is stored (and owned by
+    //       the queue), otherwise 'item' itself is referenced and must outlive
+    //       its stay in the queue.
+    // Returns false if the item could not be stored (e.g. out of memory).
+    bool push(const T& item, bool takeOwnership) {
+        bool res;
         if (m_type == EmQueueType::Fifo) {
-            append(item, takeOwnership);
+            res = this->append(item, takeOwnership);
         } else {
-            insertFirst(item, takeOwnership);
+            res = this->insertFirst(item, takeOwnership);
         }
         // Remove oldest items if exceeding max size.
+        // FIFO: oldest is at the front, LIFO: oldest is at the back.
         while (count() > m_maxSize) {
             if (m_type == EmQueueType::Fifo) {
-                removeFirst();
+                this->removeFirst();
             } else {
-                removeLast();
+                this->removeLast();
             }
         }
-    }   
+        return res;
+    }
 
     // Pop item from the queue.
+    //
+    // Both FIFO and LIFO pop from the front of the list (FIFO appends at the
+    // back, LIFO inserts at the front).
     bool pop(T& item) {
-        T* pItem = nullptr;
-        if (m_type == EmQueueType::Fifo) {
-            pItem = first();
-            if (pItem != nullptr) {
-                item = *pItem;
-                removeFirst();
-                return true;
-            }
-        } else {
-            pItem = first(); // Corrected for LIFO: Last In is at the front of the list
-            if (pItem != nullptr) {
-                item = *pItem;
-                removeFirst(); // Corrected for LIFO: Remove from the front
-                return true;
-            }
+        T* pItem = this->first();
+        if (pItem == nullptr) {
+            return false;
         }
-        return false;
-    }   
+        item = *pItem;
+        this->removeFirst();
+        return true;
+    }
     
     // Returns the number of items in the queue.
     uint16_t count() const {        

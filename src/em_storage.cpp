@@ -4,9 +4,10 @@
 #ifdef EM_NVS
 
 bool EmStorage::begin(const char * name, uint16_t resetVersion) {
-    // Already initialized?
+    // Already initialized? Then the storage is usable: report success (the new
+    // 'name' and 'resetVersion' are ignored, call end() first to switch namespace).
     if (isInitialized()) {
-        return false;
+        return true;
     }
 
     esp_err_t err = nvs_flash_init();

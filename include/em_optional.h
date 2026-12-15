@@ -29,8 +29,8 @@ public:
     }
 
     EmOptional& operator=(const EmOptional& other) {
-        m_hasValue = other.hasValue;
-        m_value = other.value;
+        m_hasValue = other.m_hasValue;
+        m_value = other.m_value;
         return *this;
     }
 
@@ -43,13 +43,21 @@ public:
         return m_hasValue && m_value == value;
     }
 
+    // Two optionals are equal if both have no value, or both have equal values.
     bool operator==(const EmOptional& other) const {
-        return m_hasValue == other.m_hasValue && m_value == other.m_value;
+        if (m_hasValue != other.m_hasValue) {
+            return false;
+        }
+        return !m_hasValue || m_value == other.m_value;
     }
 
-    EmOptional& operator==(EmUndefined&) const {
+    bool operator==(const EmUndefined&) const {
         return !m_hasValue;
     }
+
+    bool operator!=(const T& value) const { return !(*this == value); }
+    bool operator!=(const EmOptional& other) const { return !(*this == other); }
+    bool operator!=(const EmUndefined& u) const { return !(*this == u); }
 
 private:
     bool m_hasValue;

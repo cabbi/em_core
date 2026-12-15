@@ -49,7 +49,7 @@ public:
 
 private:
     EmIterator<T>& m_it;
-    std::unique_lock<std::mutex> m_lock;
+    EmMutexUniqueLock m_lock;
 };
 
 template<class T>

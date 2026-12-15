@@ -392,13 +392,22 @@ public:
         if (index >= strCount) {
             return false;
         }
-        strncpy(&m_storage[index], value, strCapacity);
-        &m_storage[index][strCapacity] = '\0';
+        if (value == nullptr) {
+            m_storage[index][0] = '\0';
+            return true;
+        }
+        strncpy(m_storage[index], value, strCapacity);
+        m_storage[index][strCapacity] = '\0';
+        // Returns false if the value has been truncated
+        return strlen(value) <= strCapacity;
     }
 
     // Gets a string value
-    bool get(size_t index, EmStringBase& value) {
-        return value.set(buffer(index));
+    bool get(size_t index, EmStringBase& value) const {
+        if (index >= strCount) {
+            return false;
+        }
+        return value.set(m_storage[index]) == EmStrResult::success;
     }
 
     // Returns the entire string array buffer

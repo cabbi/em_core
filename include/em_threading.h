@@ -23,7 +23,10 @@ using ts_uint32 = std::atomic<uint32_t>;
 #include <mutex>
 using EmMutex = std::mutex;
 using EmMutexLock = std::lock_guard<std::mutex>;
-using EmMutexLockISR = std::lock_guard<std::mutex>;
+// Movable lock (e.g. to be held by an object for its whole lifetime)
+using EmMutexUniqueLock = std::unique_lock<std::mutex>;
+// NOTE: a std::mutex can NOT be locked from an ISR, use 'EmSpinLockISR' instead.
+using EmMutexLockISR [[deprecated("std::mutex is not ISR safe, use EmSpinLockISR")]] = std::lock_guard<std::mutex>;
 class EmMutexDualLock {
 public:
     EmMutexDualLock(EmMutex& m1, EmMutex& m2)
@@ -81,6 +84,16 @@ class EmMutex {};
 class EmMutexLock {
 public:
     EmMutexLock(EmMutex&) {}
+};
+
+class EmMutexUniqueLock {
+public:
+    EmMutexUniqueLock(EmMutex&) {}
+};
+
+class EmMutexDualLock {
+public:
+    EmMutexDualLock(EmMutex&, EmMutex&) {}
 };
 
 // Thread safe atomic basic types

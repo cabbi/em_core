@@ -5,6 +5,8 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_log.h"
+#include <stdlib.h>
 
 extern void setup();
 extern void loop();
@@ -23,15 +25,22 @@ extern "C" {
     #endif        
     void app_main(void) {
     #ifdef EM_MULTICORE
-        xTaskCreatePinnedToCore(
-            vLoopTask, 
-            "main_loop_task", 
-            EM_MAIN_TASK_STACK_SIZE, 
-            nullptr, 
+        BaseType_t res = xTaskCreatePinnedToCore(
+            vLoopTask,
+            "main_loop_task",
+            EM_MAIN_TASK_STACK_SIZE,
+            nullptr,
             1, // Priority 1
-            nullptr, 
+            nullptr,
             static_cast<BaseType_t>(EmCoreId::coreUserTask)
         );
+        if (res != pdPASS) {
+            // Without the main loop task the application can not run at all:
+            // log and abort (i.e. reboot) instead of silently doing nothing.
+            ESP_LOGE("em_main", "Failed to create main loop task (stack %d bytes)",
+                     static_cast<int>(EM_MAIN_TASK_STACK_SIZE));
+            abort();
+        }
     #else
         vLoopTask(nullptr);
     #endif

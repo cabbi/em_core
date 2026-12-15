@@ -63,6 +63,7 @@ void EmHardwareSerial::flushRxBuffer() {
         return;
     }
     
+    m_peekByte = -1;
     // Clear the internal ESP-IDF ring buffer and hardware FIFO
     esp_err_t err = uart_flush_input(m_uartNum);
     if (err != ESP_OK) {
@@ -105,16 +106,35 @@ int EmHardwareSerial::available() {
     if (!isInitialized()) {
         return 0; // NOTE: -1 would be "true" in 'while (available())' loops
     }
+    int peeked = (m_peekByte >= 0) ? 1 : 0;
     size_t length = 0;
     if (uart_get_buffered_data_len(m_uartNum, &length) != ESP_OK) {
-        return 0;
+        return peeked;
     }
-    return (int)length;
+    return (int)length + peeked;
+}
+
+int EmHardwareSerial::peek() {
+    if (!isInitialized()) {
+        return -1;
+    }
+    if (m_peekByte < 0) {
+        uint8_t ch;
+        if (uart_read_bytes(m_uartNum, &ch, 1, 0) > 0) {
+            m_peekByte = ch;
+        }
+    }
+    return m_peekByte;
 }
 
 int EmHardwareSerial::read() {
     if (!isInitialized()) {
         return -1;
+    }
+    if (m_peekByte >= 0) {
+        int ch = m_peekByte;
+        m_peekByte = -1;
+        return ch;
     }
     uint8_t ch;
     int rxBytes = uart_read_bytes(m_uartNum, &ch, 1, 0);
@@ -129,18 +149,29 @@ size_t EmHardwareSerial::read(uint8_t* buffer, size_t length, uint32_t timeout_m
         return 0;
     }
 
+    // Deliver the byte already taken by peek() first
+    size_t peeked = 0;
+    if (m_peekByte >= 0) {
+        buffer[0] = static_cast<uint8_t>(m_peekByte);
+        m_peekByte = -1;
+        peeked = 1;
+        if (length == 1) {
+            return 1;
+        }
+    }
+
     TickType_t ticks_to_wait = timeout_ms / portTICK_PERIOD_MS;
     if (timeout_ms > 0 && ticks_to_wait == 0) {
         ticks_to_wait = 1; // Ensure at least 1 tick wait if timeout is small but non-zero
     }
 
-    int bytes_read = uart_read_bytes(m_uartNum, buffer, length, ticks_to_wait);
-    
+    int bytes_read = uart_read_bytes(m_uartNum, buffer + peeked, length - peeked, ticks_to_wait);
+
     if (bytes_read < 0) {
-        return 0;
+        return peeked;
     }
 
-    return (size_t)bytes_read;
+    return (size_t)bytes_read + peeked;
 }
 
 void EmHardwareSerial::flush(bool txOnly) {
@@ -161,6 +192,7 @@ void EmHardwareSerial::end() {
     uart_driver_delete(m_uartNum);
     m_isInitialized = false;
     m_currentBaud = 0;
+    m_peekByte = -1;
 }
 
 #endif //ESP_PLATFORM

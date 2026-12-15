@@ -103,11 +103,12 @@ private:
     uart_port_t m_uartNum;
     uint32_t m_currentBaud;
     bool m_isInitialized;
+    int m_peekByte; // Byte read by peek() and not yet consumed (-1 if none)
     static const int RX_BUF_SIZE = 1024;
 
 public:
     EmHardwareSerial(uart_port_t uart_num = UART_NUM_0)
-     : m_uartNum(uart_num), m_currentBaud(0), m_isInitialized(false) {}
+     : m_uartNum(uart_num), m_currentBaud(0), m_isInitialized(false), m_peekByte(-1) {}
 
      EmHardwareSerial(int uart_num)
      : EmHardwareSerial(static_cast<uart_port_t>(uart_num)) {}
@@ -120,9 +121,8 @@ public:
     }
 	virtual void end() override;
     virtual int available() override;
-    virtual int peek() { 
-        return -1; 
-    }
+    // Returns the next byte without consuming it (-1 if no data available)
+    virtual int peek() override;
     virtual int read() override;
     virtual size_t read(uint8_t* buffer, size_t length) override {
         return read(buffer, length, 100);

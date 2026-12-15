@@ -12,6 +12,7 @@
 
 #include <string>
 #include <cstdint>
+#include <cstring>
 #include <stddef.h>
 
 #ifdef __cplusplus

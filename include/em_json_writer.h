@@ -287,6 +287,7 @@ public:
         return addNull_(nullptr);
     }
 
+#ifdef EM_STD_LIB // EmTagValue needs the standard library
     // Append a tag value to an object
     bool addTag(const char* key, const EmTagValue& value) {
         switch (value.getType()) {
@@ -328,6 +329,7 @@ public:
         }
         return fail_();
     }
+#endif // EM_STD_LIB
 
     // Append integer values to an array within an object
     template<typename... Args>

@@ -13,6 +13,8 @@ struct EmEpochBase {
     EmEpochBase() : value(0) {}
     explicit EmEpochBase(T val) : value(val) {}
 
+    // NOTE: zero (1970-01-01 00:00:00) is used as the "invalid" marker, so
+    //       Zero() == Invalid() and isZero() == isInvalid() by design.
     static EmEpochBase Zero() { return EmEpochBase(0); }
     static EmEpochBase Invalid() { return EmEpochBase(0); }
 
@@ -99,14 +101,12 @@ using EmEpoch64 = EmEpochBase<int64_t>;
 // An epoch storing milliseconds since 1970-1-1
 using EmEpochAsMillisec = EmEpochBase<int64_t>;
 
-// Commutative helper: (seconds & epoch)
+// Commutative helper: (seconds + epoch)
+// NOTE: there is intentionally no 'seconds - epoch' operator: subtraction is not
+//       commutative and "seconds minus a point in time" has no meaning.
 template<typename T>
 inline EmEpochBase<T> operator+(T seconds, const EmEpochBase<T>& epoch) {
     return EmEpochBase<T>(epoch.value + seconds);
-}
-template<typename T>
-inline EmEpochBase<T> operator-(T seconds, const EmEpochBase<T>& epoch) {
-    return EmEpochBase<T>(epoch.value - seconds);
 }
 
 #endif //  __EM_EPOCH_H__

@@ -97,6 +97,7 @@ public:
     // By assigning a 'resetVersion' bigger than zero the storage will store a version number 
     // and if the old stored version is different the old storage namespace will be reset/cleared.
     // This is usefull if some changes take place and you need to clear only once previous stored keys.
+    // Calling begin() on an already initialized storage returns true and changes nothing.
     bool begin(const char* name,
                uint16_t resetVersion=0);
     void end();

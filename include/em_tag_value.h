@@ -109,7 +109,9 @@ public:
 
     EmTagValue& operator=(const EmTagValue& other) {
         if (this != &other) {
+#ifdef EM_MULTITHREAD
             EmMutexDualLock lock(m_mutex, other.m_mutex);
+#endif
             m_type = other.m_type;
             m_value = other.m_value;
         }
