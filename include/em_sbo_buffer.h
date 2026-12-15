@@ -39,16 +39,21 @@ public:
 
     // Size is never shrunk, so the max buffer size can only be expanded.
     // This will avoid deleting and re-create heap buffers if not needed.
+    // The current content is kept (i.e. copied into the new bigger buffer).
     //
     // Return the max size of the buffer which might be bigger than the new proposed size.
     size_t setMaxSize(size_t size) {
-        if (size > m_maxSize ) {
-            // We need a bigger buffer, lets clean old heap if already allocated
-            clear();
-            // Heap buffer needed?
-            if (size > StackSize) {
-                m_heapBuf = new T[size]; 
+        if (size > m_maxSize) {
+            // NOTE: the stack buffer is always 'StackSize' big, so a bigger size needs heap
+            T* newBuf = new T[size];
+            T* oldBuf = getBuffer();
+            for (size_t i = 0; i < m_maxSize; i++) {
+                newBuf[i] = oldBuf[i];
             }
+            if (m_heapBuf != nullptr) {
+                delete[] m_heapBuf;
+            }
+            m_heapBuf = newBuf;
             m_maxSize = size;
         }
         return m_maxSize;

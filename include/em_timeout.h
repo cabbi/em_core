@@ -65,8 +65,10 @@ public:
     }
 
     // Forces the timeout to be considered expired.
+    // NOTE: elapsed time is set to exactly the timeout ('isExpired' uses >=), so it works
+    //       for the max timeout as well ('timeout + 1' would wrap around to 0 = not expired).
     void setExpired() {
-        m_startMillis = millis_() - m_timeoutMillis - 1;
+        m_startMillis = static_cast<T>(millis_() - static_cast<T>(m_timeoutMillis));
     }
 
     // Gets the timeout duration in milliseconds.

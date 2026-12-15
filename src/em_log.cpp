@@ -3,7 +3,8 @@
 #ifndef EM_NO_LOG
 
 EmLogLevel EmLog::g_Level = EmLogLevel::none;
-EmLogTarget* EmLog::g_Targets = NULL;
+EmLogTarget* const* EmLog::g_Targets = NULL;
+EmLogTarget* EmLog::g_SingleTarget[1] = { NULL };
 uint8_t EmLog::g_TargetsCount = 0;
 
 const char* levelToStr(EmLogLevel level) {
@@ -54,7 +55,10 @@ static std::recursive_mutex g_logWriteMutex;
 void writeToTargets_(EmLogLevel level, const char* context, const char* msg) { 
     EM_LOG_WRITE_LOCK;
     for(uint8_t i=0; i<EmLog::getTargetsCount(); i++) {
-        EmLog::getTarget(i).write(level, context, msg);
+        EmLogTarget* target = EmLog::getTargets()[i];
+        if (target != nullptr) {
+            target->write(level, context, msg);
+        }
     }
 }
 
@@ -63,7 +67,10 @@ void writeToTargets_(EmLogLevel level,
                      const __FlashStringHelper* msg) { 
     EM_LOG_WRITE_LOCK;
     for(uint8_t i=0; i<EmLog::getTargetsCount(); i++) {
-        EmLog::getTarget(i).write(level, context, msg);
+        EmLogTarget* target = EmLog::getTargets()[i];
+        if (target != nullptr) {
+            target->write(level, context, msg);
+        }
     }
 }
 

@@ -31,7 +31,7 @@ public:
     virtual void end() override { m_isInitialized = false; }
     
     virtual size_t write(unsigned char byte) override {
-        if (!m_isInitialized) return -1;
+        if (!m_isInitialized) return 0;
         size_t w = fwrite(&byte, 1, 1, stdout);
         fflush(stdout);
         return w;
@@ -47,7 +47,7 @@ public:
     virtual int available() override { return 0; }
     virtual int peek() override { return -1; }
     virtual int read() override { return -1; }
-    virtual size_t read(uint8_t*, size_t) { return -1; }  
+    virtual size_t read(uint8_t*, size_t) override { return 0; }  
     virtual void flush(bool txOnly=true) override { fflush(stdout); }
     virtual void flushRxBuffer() override {}
     virtual int getBaudRate() override { return 0; }

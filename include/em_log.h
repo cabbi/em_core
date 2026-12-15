@@ -53,7 +53,7 @@ inline const char* levelToStr(EmLogLevel level) { return ""; }
 class EmLog {
 public:    
     static void init(EmLogTarget& target, EmLogLevel level) {}
-    static void init(EmLogTarget targets[], uint8_t targetsCount, EmLogLevel level) {}
+    static void init(EmLogTarget* const targets[], uint8_t targetsCount, EmLogLevel level) {}
 
     EmLog(const char* context = NULL, 
           EmLogLevel level = EmLogLevel::global) {}
@@ -125,12 +125,16 @@ class EmLog {
     friend const char* levelToStr(EmLogLevel level);
 public:    
     static void init(EmLogTarget& target, EmLogLevel level) {
-        EmLog::g_Targets = &target;
+        EmLog::g_SingleTarget[0] = &target;
+        EmLog::g_Targets = EmLog::g_SingleTarget;
         EmLog::g_TargetsCount = 1;
         EmLog::g_Level = level;
     }
 
-    static void init(EmLogTarget targets[], uint8_t targetsCount, EmLogLevel level) {
+    // NOTE: an array of target POINTERS since targets are usually different derived classes
+    //       (i.e. an array of 'EmLogTarget' objects would slice them). The array must outlive
+    //       the logging (e.g. a global or static array).
+    static void init(EmLogTarget* const targets[], uint8_t targetsCount, EmLogLevel level) {
         EmLog::g_Targets = targets;
         EmLog::g_TargetsCount = targetsCount;
         EmLog::g_Level = level;
@@ -256,12 +260,12 @@ public:
         return g_Level; 
     }
 
-    static EmLogTarget* getTargets() {
+    static EmLogTarget* const* getTargets() {
         return g_Targets;
     }
 
     static EmLogTarget& getTarget(uint8_t i) {
-        return g_Targets[i];
+        return *g_Targets[i];
     }
 
     static uint8_t getTargetsCount() {
@@ -274,7 +278,8 @@ protected:
     EmLogLevel m_Level;
     // Global vars
     static EmLogLevel g_Level;
-    static EmLogTarget* g_Targets;
+    static EmLogTarget* const* g_Targets;
+    static EmLogTarget* g_SingleTarget[1];
     static uint8_t g_TargetsCount;
 }; // EmLog class
 

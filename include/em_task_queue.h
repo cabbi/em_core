@@ -5,6 +5,19 @@
 #include "freertos/queue.h"
 #include <type_traits>
 
+// Converts milliseconds into FreeRTOS ticks for queue/semaphore waits.
+// - 'portMAX_DELAY' means "wait forever" and is passed through unchanged
+//   (pdMS_TO_TICKS(portMAX_DELAY) would overflow into a ~49 days wait).
+// - Rounds UP so a short non zero wait (e.g. 5ms at 100Hz) waits at least 1 tick
+//   instead of not waiting at all.
+inline TickType_t emMsToWaitTicks(uint32_t ms) {
+    if (ms == portMAX_DELAY) {
+        return portMAX_DELAY;
+    }
+    uint64_t ticks = (static_cast<uint64_t>(ms) * configTICK_RATE_HZ + 999) / 1000;
+    return (ticks >= portMAX_DELAY) ? portMAX_DELAY - 1 : static_cast<TickType_t>(ticks);
+}
+
 template <typename T>
 class EmTaskQueue {
     // Ensure the type is safe to copy via raw bytes (FreeRTOS requirement)
@@ -47,7 +60,7 @@ public:
         if (m_handle == nullptr) {
             return false;
         }
-        return xQueueSend(m_handle, &item, pdMS_TO_TICKS(waitIfFullMillis)) == pdTRUE;
+        return xQueueSend(m_handle, &item, emMsToWaitTicks(waitIfFullMillis)) == pdTRUE;
     }
 
     // Push an item from an Interrupt Service Routine (ISR)
@@ -63,7 +76,15 @@ public:
         if (m_handle == nullptr) {
             return false;
         }
-        return xQueueReceive(m_handle, &item, pdMS_TO_TICKS(waitIfEmptyMillis)) == pdTRUE;
+        return xQueueReceive(m_handle, &item, emMsToWaitTicks(waitIfEmptyMillis)) == pdTRUE;
+    }
+
+    // Copies the first item without removing it from the queue
+    bool peek(T& item, uint32_t waitIfEmptyMillis = 0) const {
+        if (m_handle == nullptr) {
+            return false;
+        }
+        return xQueuePeek(m_handle, &item, emMsToWaitTicks(waitIfEmptyMillis)) == pdTRUE;
     }
 
     // Pull an item from an Interrupt Service Routine (ISR)

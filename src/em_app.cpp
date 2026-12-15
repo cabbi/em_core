@@ -23,6 +23,12 @@ void EmApp::loop_() {
             pCtx->res = interface.loopStep_(failed);
             switch (pCtx->res) {
                 case EmIntOperationResult::stopInterface:
+                    // Notify the interface (as documented in 'EmAppInterface::onStop')
+                    interface.onStop(EmIntOperationResult::stopInterface);
+                    interface.setInitialized(false);
+                    // NOTE: do not let a single stopped interface look like the
+                    //       loop result (i.e. only restart/stop app are relevant)
+                    pCtx->res = EmIntOperationResult::canContinue;
                     return EmIterResult::removeMoveNext;
                 case EmIntOperationResult::restartApp:
                     return EmIterResult::stopFailed;

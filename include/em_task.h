@@ -125,7 +125,7 @@ public:
             return false;
         }
         EmTimeout timeout_(timeout);
-        while (status()==EmTaskStatus::pausing && !timeout_.isElapsed(true)) {
+        while (status()==EmTaskStatus::pausing && !timeout_.isExpired(true)) {
             // NOTE: wait at least 1 tick ('1 / portTICK_PERIOD_MS' is 0 at 100Hz -> busy loop!)
             vTaskDelay(1);
         }
@@ -160,7 +160,7 @@ public:
             return false;
         }
         EmTimeout timeout_(timeout);
-        while (status()==EmTaskStatus::stopping && !timeout_.isElapsed(true)) {
+        while (status()==EmTaskStatus::stopping && !timeout_.isExpired(true)) {
             // NOTE: wait at least 1 tick ('1 / portTICK_PERIOD_MS' is 0 at 100Hz -> busy loop!)
             vTaskDelay(1);
         }

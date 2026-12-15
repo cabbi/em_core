@@ -124,7 +124,8 @@ public:
     virtual bool isInitialized() const { return getStatusFlag_(EmInterfaceStatusFlag::isInitialized); }
     virtual bool hasWarning()    const { return getStatusFlag_(EmInterfaceStatusFlag::hasWarning); }
     virtual bool hasError()      const { return getStatusFlag_(EmInterfaceStatusFlag::hasError); }
-    virtual bool isBlocked()     const { return m_blockedTimeout.isExpired(false); }
+    // True if the interface is within its 'setup' or 'loop' call since longer than 'blockedTimeout'
+    virtual bool isBlocked()     const { return m_inLoopStep && m_blockedTimeout.isExpired(); }
     // Initialized and no errors
     virtual bool isOk()          const { return isInitialized() && !hasError(); }
 
@@ -142,8 +143,15 @@ public:
     }
 
     // Used to match two interfaces (by name) in a EmList.
+    // NOTE: interfaces lists ('EmAppInterfaces') match by instance (see 'matchInstance'),
+    //       since different interfaces might have the same (or an empty) name.
     static bool match(const EmAppInterface& int1, const EmAppInterface& int2) {
         return 0==strcmp(int1.name(), int2.name());
+    }
+
+    // Used to match two interfaces (same instance) in a EmList.
+    static bool matchInstance(const EmAppInterface& int1, const EmAppInterface& int2) {
+        return &int1 == &int2;
     }
   
     // The internal loop step function called by the application
@@ -151,6 +159,9 @@ public:
     virtual EmIntOperationResult loopStep_(bool& failed) {
         EmIntOperationResult res;
         failed = false;
+        // Track the time spent in 'setup'/'loop' (see 'isBlocked')
+        m_blockedTimeout.restart();
+        m_inLoopStep = true;
         if (!isInitialized()) {
             res = hasFailure(setup(), failed);
             setInitialized(!failed);
@@ -161,6 +172,7 @@ public:
                 res = EmIntOperationResult::canContinue;
             }
         }
+        m_inLoopStep = false;
         return res;
     }
 
@@ -182,6 +194,7 @@ protected:
 #endif
     EmInterfaceStatusFlag::TypeInternal m_interfaceStatus; 
     mutable EmTimeout m_blockedTimeout;
+    ts_bool m_inLoopStep{false};
     char m_warningMsg[MAX_INTERFACE_MSG_LEN+1];
     char m_errorMsg[MAX_INTERFACE_MSG_LEN+1];
 };
@@ -189,7 +202,7 @@ protected:
 // The interfaces list class
 class EmAppInterfaces: public EmList<EmAppInterface> {
 public:
-    EmAppInterfaces() : EmList<EmAppInterface>(&EmAppInterface::match) {}
+    EmAppInterfaces() : EmList<EmAppInterface>(&EmAppInterface::matchInstance) {}
 };
 
 // This interface has a loop call timeout, app will call the 'loop' 
