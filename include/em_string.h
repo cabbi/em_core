@@ -45,8 +45,9 @@ public:
     // Destructor (non-virtual to save Flash and eliminate VTable RAM)
     ~EmStringBase() = default;
 
-    // Copy constructor is set as default to let this class be trivially copyable (i.e. is_trivially_copyable_v will pass)
-    explicit EmStringBase(const EmStringBase& value) = default;
+    // No copy constructor: a member-wise copy would copy the 'm_buf' pointer, so the copy
+    // would share (and outlive) the source buffer. 'EmString<N>' provides a real copy.
+    EmStringBase(const EmStringBase& value) = delete;
      
     // This method might NOT copy all content of 'other' in case of too few capacity of 'this'
     EmStringBase& operator=(const EmStringBase& other) = delete;
@@ -130,7 +131,11 @@ public:
     // Creates a formatted string (i.e. same as 'sprintf').
     const char* format(const char* fmt, ...);
 
-    const char* format(const char* fmt, va_list args);
+    // Same as 'format' but with a 'va_list' (i.e. same as 'vsprintf').
+    // NOTE: it is named 'vformat' (not a 'format' overload) because on RISC-V targets
+    //       'va_list' is a 'void*' and an overload would be picked by mistake when
+    //       calling 'format(fmt, somePointer)'.
+    const char* vformat(const char* fmt, va_list args);
 
     // Appends a string to current one.
     EmStrResult append(const EmStringBase& str, bool allowPartial = false) {
@@ -143,7 +148,8 @@ public:
 
     // Appends a formatted string to current one (i.e. same as 'sprintf').
     EmStrResult appendFormat(bool allowPartial, const char* fmt, ...);
-    EmStrResult appendFormat(bool allowPartial, const char* fmt, va_list args);
+    // Same as 'appendFormat' but with a 'va_list' (see 'vformat' note about naming).
+    EmStrResult vappendFormat(bool allowPartial, const char* fmt, va_list args);
 
     // Converts the string content to an integer.
     // It skips leading spaces or tabs (e.g. '  -123' -> true). 
@@ -321,6 +327,12 @@ public:
     explicit EmString(const EmStringBase& initValue)
      : EmStringBase(m_storage, Capacity) {
         set(initValue.c_str());
+    }
+
+    // Copy constructor: the copy gets its own buffer with the same content.
+    EmString(const EmString& other)
+     : EmStringBase(m_storage, Capacity) {
+        set(other.c_str());
     }
 
     EmString(EmStringBase&& initValue) = delete;

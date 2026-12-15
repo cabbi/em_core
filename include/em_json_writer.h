@@ -1,13 +1,14 @@
 #ifndef __EM_JSON_WRITER_H
 #define __EM_JSON_WRITER_H
 
+#include <cmath>
 #include <type_traits>
 
 #include "em_string.h"
 #include "em_tag.h"
 
 using LevelSequenceType = uint32_t;
-constexpr uint8_t MaxNestedLevels = sizeof(LevelSequenceType)*8; 
+constexpr uint8_t MaxNestedLevels = sizeof(LevelSequenceType)*8;
 
 enum class EmJsonStructureType: int8_t {
     None = -1,
@@ -24,11 +25,20 @@ enum class EmJsonStructureType: int8_t {
 //     EmJsonWriter writer(jsonBuffer);
 //     writer.beginObject();
 //     writer.addString("key1", "value1");
-//     writer.addInt("key2", 42);      
+//     writer.addInt("key2", 42);
 //     writer.beginObject("nested_dict");
 //     writer.addBool("is_valid", true);
 //     writer.addRealArray("my_numbers", 1.2, 2.3, 3.4, 4.5);
 //     writer.finalize(); // Close the nested objects
+//
+// Guarantees:
+//  - Keys and string values are escaped (i.e. '"', '\', control chars) so the output is valid JSON.
+//  - NaN and infinite real values are written as 'null' (JSON has no NaN/Inf).
+//  - Each element is written entirely or not at all (i.e. no truncated elements).
+//  - Room for closing all the open objects/arrays is always kept, so 'finalize' always
+//    produces a well formed document, even when the target string is full.
+//  - Any element that could not be written (i.e. no space left or wrong call sequence) sets
+//    a sticky error flag: check 'hasError()' before sending the document.
 //
 class EmJsonWriter {
 public:
@@ -49,15 +59,19 @@ public:
         bool any = false;
         switch (currentStructureType()) {
             case EmJsonStructureType::Object:
-                m_target.append("}");
+                if (m_target.append("}") != EmStrResult::success) {
+                    m_hasError = true; // Should never happen since room for closers is reserved
+                }
                 any = true;
                 break;
             case EmJsonStructureType::Array:
-                m_target.append("]");
+                if (m_target.append("]") != EmStrResult::success) {
+                    m_hasError = true; // Should never happen since room for closers is reserved
+                }
                 any = true;
                 break;
             default:
-                break;            
+                break;
         }
         if (any) {
             m_nestedLevelTypes &= ~((LevelSequenceType)1 << (m_level - 1));
@@ -69,9 +83,21 @@ public:
         return any;
     }
 
+    // Returns true if any element could not be written (e.g. not enough space in the
+    // target string or element added in the wrong context). The document is still well
+    // formed once finalized, but it misses the failed elements.
+    bool hasError() const {
+        return m_hasError;
+    }
+
+    // Resets the error flag.
+    void clearError() {
+        m_hasError = false;
+    }
+
     // Returns the current  JSON nested level
     uint8_t getNestedLevel() {
-        return m_level; 
+        return m_level;
     }
 
     // Checks if the JSON has any free nested levels
@@ -91,90 +117,66 @@ public:
 
     // Opens a nested object. This object has no key, so it can be at level 0 or within an array.
     bool beginObject() {
-        if (documentComplete_() ||
-            !hasFreeNestedLevels() ||
-            currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+        if (currentStructureType() == EmJsonStructureType::Object) {
+            return fail_();
         }
-        if (m_target.appendFormat(false, "%s{", prefix_()) != EmStrResult::success) {
-            return false;
-        }
-        markElementWritten_(false);
-        beginNewStructure_(EmJsonStructureType::Object);
-        return true;
+        return beginStructure_(nullptr, EmJsonStructureType::Object);
     }
 
     // Opens a nested object to an object. 'key' must not be null or empty.
     bool beginObject(const char* key) {
-        if (documentComplete_() ||
-            !hasFreeNestedLevels() ||
-            currentStructureType() != EmJsonStructureType::Object ||
+        if (currentStructureType() != EmJsonStructureType::Object ||
             isNullOrEmpty(key)) {
-            return false;
+            return fail_();
         }
-        if (m_target.appendFormat(false, "%s\"%s\":{", prefix_(), key) != EmStrResult::success) {
-            return false;
-        }
-        markElementWritten_(false);
-        beginNewStructure_(EmJsonStructureType::Object);
-        return true;
+        return beginStructure_(key, EmJsonStructureType::Object);
     }
 
     // Adds an object content to an object.
     // This method is used in case you already have a well formatted element, object or array string.
+    // NOTE: 'content' is written as is (i.e. no escaping), it MUST be valid JSON!
     bool addObject(const char* key, const char* content) {
         if (documentComplete_() ||
             !hasFreeNestedLevels() ||
             isNullOrEmpty(key) ||
             isNullOrEmpty(content) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        if (m_target.appendFormat(false, "%s\"%s\":%s", prefix_(), key, content) != EmStrResult::success) {
+        const size_t len = m_target.length();
+        const bool ok = appendPrefixAndKey_(key) &&
+                        m_target.append(content) == EmStrResult::success;
+        if (!commitElement_(len, ok)) {
             return false;
         }
         markElementWritten_();
-        return true;    
+        return true;
     }
 
     // Begins an array from level 0 or a nested array.
     bool beginArray() {
-        if (documentComplete_() ||
-            !hasFreeNestedLevels() ||
-            currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+        if (currentStructureType() == EmJsonStructureType::Object) {
+            return fail_();
         }
-        if (m_target.appendFormat(false, "%s[", prefix_()) != EmStrResult::success) {
-            return false;
-        }
-        markElementWritten_(false);
-        beginNewStructure_(EmJsonStructureType::Array);
-        return true;
+        return beginStructure_(nullptr, EmJsonStructureType::Array);
     }
 
     // Opens a nested array to an object. 'key' must not be null or empty.
     bool beginArray(const char* key) {
-        if (documentComplete_() ||
-            !hasFreeNestedLevels() ||
-            currentStructureType() != EmJsonStructureType::Object ||
+        if (currentStructureType() != EmJsonStructureType::Object ||
             isNullOrEmpty(key)) {
-            return false;
+            return fail_();
         }
-        if (m_target.appendFormat(false, "%s\"%s\":[", prefix_(), key) != EmStrResult::success) {
-            return false;
-        }
-        markElementWritten_(false);
-        beginNewStructure_(EmJsonStructureType::Array);
-        return true;
+        return beginStructure_(key, EmJsonStructureType::Array);
     }
 
     // Append a string value to an object
     bool addString(const char* key, const char* value) {
         if (isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addString_(key, value);        
+        return addString_(key, value);
     }
 
     // Append a string value to an object
@@ -185,9 +187,9 @@ public:
     // Append a string value to an array or as root value
     bool addString(const char* value) {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addString_(nullptr, value);        
+        return addString_(nullptr, value);
     }
 
     // Append a string value to an array or as root value
@@ -200,18 +202,18 @@ public:
     bool addInt(const char* key, T value) {
         if (isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addInt_(key, value);        
+        return addInt_(key, value);
     }
 
     // Append an integer value to an array or as root value
     template<typename T>
     bool addInt(T value) {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addInt_(nullptr, value);        
+        return addInt_(nullptr, value);
     }
 
     // Append a real value to an object
@@ -219,35 +221,35 @@ public:
     bool addReal(const char* key, T value) {
         if (isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addReal_(key, value);        
+        return addReal_(key, value);
     }
 
     // Append a real value to an array or as root value
     template<typename T>
     bool addReal(T value) {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addReal_(nullptr, value);        
+        return addReal_(nullptr, value);
     }
 
     // Append a boolean value to an object
     bool addBool(const char* key, bool value) {
         if (isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addBool_(key, value);        
+        return addBool_(key, value);
     }
 
     // Append a boolean value to an array or as root value
     bool addBool(bool value) {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addBool_(nullptr, value);        
+        return addBool_(nullptr, value);
     }
 
     // Append a timestamp value to an object
@@ -255,34 +257,34 @@ public:
     bool addTimestamp(const char* key, const EmEpochBase<T>& timestamp) {
         if (isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addTimestamp_(key, timestamp);        
+        return addTimestamp_(key, timestamp);
     }
 
     // Append a timestamp value to an array or as root value
     template<typename T>
     bool addTimestamp(const EmEpochBase<T>& timestamp) {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addTimestamp_(nullptr, timestamp);        
+        return addTimestamp_(nullptr, timestamp);
     }
 
     // Append a null value to an object
     bool addNull(const char* key) {
         if (isNullOrEmpty(key)||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addNull_(key);        
+        return addNull_(key);
     }
     // Append a null value to an array or as root value
     bool addNull() {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addNull_(nullptr);        
+        return addNull_(nullptr);
     }
 
     // Append a tag value to an object
@@ -303,7 +305,7 @@ public:
             case EmTagValueType::vt_undefined:
                 return addNull(key);
         }
-        return false;
+        return fail_();
     }
 
     // Append a tag value to an array or as root value
@@ -324,7 +326,7 @@ public:
             case EmTagValueType::vt_undefined:
                 return addNull();
         }
-        return false;
+        return fail_();
     }
 
     // Append integer values to an array within an object
@@ -332,18 +334,18 @@ public:
     bool addIntArray(const char* key, Args... args) {
         if (isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addPrimitiveArray_(key, args...);        
+        return addPrimitiveArray_(key, args...);
     }
 
     // Append integer values to an array within an array or as root value
     template<typename... Args>
     bool addIntArray(Args... args) {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addPrimitiveArray_(nullptr, args...);        
+        return addPrimitiveArray_(nullptr, args...);
     }
 
     // Append real values to an array within an object
@@ -351,18 +353,18 @@ public:
     bool addRealArray(const char* key, Args... args) {
         if (isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addPrimitiveArray_(key, args...);        
+        return addPrimitiveArray_(key, args...);
     }
 
     // Append real values to an array within an array or as root value
     template<typename... Args>
     bool addRealArray(Args... args) {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addPrimitiveArray_(nullptr, args...);        
+        return addPrimitiveArray_(nullptr, args...);
     }
 
     // Append boolean values to an array within an object
@@ -370,39 +372,39 @@ public:
     bool addBoolArray(const char* key, Args... args) {
         if (isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addPrimitiveArray_(key, args...);        
+        return addPrimitiveArray_(key, args...);
     }
 
     // Append boolean values to an array within an array or as root value
     template<typename... Args>
     bool addBoolArray(Args... args) {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addPrimitiveArray_(nullptr, args...);        
+        return addPrimitiveArray_(nullptr, args...);
     }
 
     template<typename... Args>
     bool addStringArray(bool discardNullsOrEmpty, const char* key, Args... args) {
-        bool hasElements = false; 
+        bool hasElements = false;
         if (documentComplete_() ||
             !hasFreeNestedLevels() ||
+            isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        size_t len = m_target.length();
-        if (m_target.appendFormat(false, "%s\"%s\":[", prefix_(), key) != EmStrResult::success ||
-            !appendStrArrayItems_(hasElements, discardNullsOrEmpty, args...) ||
-            m_target.append("]") != EmStrResult::success) {
-            // Restore previous content
-            m_target.setLen(len);
+        const size_t len = m_target.length();
+        const bool ok = appendPrefixAndKey_(key) &&
+                        m_target.append("[") == EmStrResult::success &&
+                        appendStrArrayItems_(hasElements, discardNullsOrEmpty, args...) &&
+                        m_target.append("]") == EmStrResult::success;
+        if (!commitElement_(len, ok)) {
             return false;
         }
         markElementWritten_();
         return true;
-
     }
 
     // Append any mixed primitive values (i.e. string, bool, number and null) to an array within an object
@@ -410,22 +412,56 @@ public:
     bool addPrimitiveArray(const char* key, Args... args) {
         if (isNullOrEmpty(key) ||
             currentStructureType() != EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addPrimitiveArray_(key, args...);        
+        return addPrimitiveArray_(key, args...);
     }
 
     // Append any mixed primitive values (i.e. string, bool, number and null) to an array within an array or as root value
     template<typename... Args>
     bool addPrimitiveArray(Args... args) {
         if (currentStructureType() == EmJsonStructureType::Object) {
-            return false;
+            return fail_();
         }
-        return addPrimitiveArray_(nullptr, args...);        
+        return addPrimitiveArray_(nullptr, args...);
     }
 
 
 protected:
+    // Sets the error flag and returns false
+    bool fail_() {
+        m_hasError = true;
+        return false;
+    }
+
+    // Completes an element write.
+    // If the write failed, or if there is no more room to close the open structures
+    // (plus 'newStructures' about to be opened), the target string is restored to
+    // 'startLen' and the error flag is set.
+    bool commitElement_(size_t startLen, bool ok, uint8_t newStructures = 0) {
+        if (ok && m_target.spaceLeft() >= static_cast<size_t>(m_level) + newStructures) {
+            return true;
+        }
+        m_target.setLen(startLen);
+        return fail_();
+    }
+
+    bool beginStructure_(const char* key, EmJsonStructureType structType) {
+        if (documentComplete_() ||
+            !hasFreeNestedLevels()) {
+            return fail_();
+        }
+        const size_t len = m_target.length();
+        const bool ok = appendPrefixAndKey_(key) &&
+                        m_target.append(structType == EmJsonStructureType::Object ? "{" : "[") == EmStrResult::success;
+        if (!commitElement_(len, ok, 1)) {
+            return false;
+        }
+        markElementWritten_(false);
+        beginNewStructure_(structType);
+        return true;
+    }
+
     void beginNewStructure_(EmJsonStructureType structType) {
         ++m_level;
         const LevelSequenceType mask = (LevelSequenceType)1 << (m_level - 1);
@@ -437,26 +473,69 @@ protected:
         resetElementWritten_(); // Reset for the new nested object
     }
 
+    // Appends 'str' as a quoted and escaped JSON string (RFC 8259).
+    // Non ASCII chars (i.e. UTF-8 sequences) are copied as they are.
+    bool appendQuoted_(const char* str) {
+        if (m_target.append("\"") != EmStrResult::success) {
+            return false;
+        }
+        const char* p = str ? str : "";
+        const char* run = p; // Begin of the chars to be copied as they are
+        for (; *p; ++p) {
+            const unsigned char c = static_cast<unsigned char>(*p);
+            const char* esc = nullptr;
+            char uBuf[7];
+            switch (c) {
+                case '"':  esc = "\\\""; break;
+                case '\\': esc = "\\\\"; break;
+                case '\n': esc = "\\n";  break;
+                case '\r': esc = "\\r";  break;
+                case '\t': esc = "\\t";  break;
+                case '\b': esc = "\\b";  break;
+                case '\f': esc = "\\f";  break;
+                default:
+                    if (c < 0x20) {
+                        snprintf(uBuf, sizeof(uBuf), "\\u%04x", c);
+                        esc = uBuf;
+                    }
+                    break;
+            }
+            if (esc) {
+                if (m_target.append(run, static_cast<size_t>(p - run), false) != EmStrResult::success ||
+                    m_target.append(esc) != EmStrResult::success) {
+                    return false;
+                }
+                run = p + 1;
+            }
+        }
+        return m_target.append(run, static_cast<size_t>(p - run), false) == EmStrResult::success &&
+               m_target.append("\"") == EmStrResult::success;
+    }
+
+    // Appends the element separator (if needed) and the quoted key followed by ':' (if any)
+    bool appendPrefixAndKey_(const char* key) {
+        if (m_target.append(prefix_()) != EmStrResult::success) {
+            return false;
+        }
+        if (isNullOrEmpty(key)) {
+            return true;
+        }
+        return appendQuoted_(key) &&
+               m_target.append(":") == EmStrResult::success;
+    }
+
     template<typename... Args>
     bool addPrimitiveArray_(const char* key, Args... args) {
         if (documentComplete_() ||
             !hasFreeNestedLevels()) {
-            return false;
+            return fail_();
         }
-        size_t len = m_target.length();
-        EmStrResult res = EmStrResult::failure;
-        if (isNullOrEmpty(key)) {
-            res = m_target.appendFormat(false, "%s[", prefix_());
-        } else {
-            res = m_target.appendFormat(false, "%s\"%s\":[", prefix_(), key);
-        }
-        if (res != EmStrResult::success) {
-            return false;
-        }
-        if (!appendArrayItems_(args...) ||
-            m_target.append("]") != EmStrResult::success) {
-            // Restore previous content
-            m_target.setLen(len);
+        const size_t len = m_target.length();
+        const bool ok = appendPrefixAndKey_(key) &&
+                        m_target.append("[") == EmStrResult::success &&
+                        appendArrayItems_(args...) &&
+                        m_target.append("]") == EmStrResult::success;
+        if (!commitElement_(len, ok)) {
             return false;
         }
         markElementWritten_();
@@ -466,15 +545,12 @@ protected:
     bool addString_(const char* key, const char* value) {
         if (documentComplete_() ||
             !hasFreeNestedLevels()) {
-            return false;
+            return fail_();
         }
-        EmStrResult res = EmStrResult::failure;
-        if (isNullOrEmpty(key)) {
-            res = m_target.appendFormat(false, "%s\"%s\"", prefix_(), value ? value : "");
-        } else {
-            res = m_target.appendFormat(false, "%s\"%s\":\"%s\"", prefix_(), key, value ? value : "");
-        }
-        if (res != EmStrResult::success) {
+        const size_t len = m_target.length();
+        const bool ok = appendPrefixAndKey_(key) &&
+                        appendQuoted_(value);
+        if (!commitElement_(len, ok)) {
             return false;
         }
         markElementWritten_();
@@ -483,49 +559,43 @@ protected:
 
     template<typename T>
     bool addInt_(const char* key, T value) {
-        static_assert(std::is_integral<T>::value, "An integer type is requested for this function.");        
+        static_assert(std::is_integral<T>::value, "An integer type is requested for this function.");
 
         if (documentComplete_() ||
             !hasFreeNestedLevels()) {
-            return false;
+            return fail_();
         }
-        EmStrResult res = EmStrResult::failure;
-        if (isNullOrEmpty(key)) {
-            if (std::is_signed<T>::value) {
-                res = m_target.appendFormat(false, "%s%jd", prefix_(), static_cast<intmax_t>(value));
-            } else {
-                res = m_target.appendFormat(false, "%s%ju", prefix_(), static_cast<uintmax_t>(value));
-            }
-        } else {
-            if (std::is_signed<T>::value) {
-                res = m_target.appendFormat(false, "%s\"%s\":%jd", prefix_(), key, static_cast<intmax_t>(value));
-            } else {
-                res = m_target.appendFormat(false, "%s\"%s\":%ju", prefix_(), key, static_cast<uintmax_t>(value));
-            }
-        }
-        if (res != EmStrResult::success) {
+        const size_t len = m_target.length();
+        const bool ok = appendPrefixAndKey_(key) &&
+                        appendIntValue_(value);
+        if (!commitElement_(len, ok)) {
             return false;
         }
         markElementWritten_();
         return true;
-
     }
 
     template<typename T>
     bool addReal_(const char* key, T value) {
-        static_assert(std::is_floating_point<T>::value, "A floating point type is requested for this function.");        
+        static_assert(std::is_floating_point<T>::value, "A floating point type is requested for this function.");
 
         if (documentComplete_() ||
             !hasFreeNestedLevels()) {
-            return false;
+            return fail_();
         }
-        EmStrResult res = EmStrResult::failure;
-        if (isNullOrEmpty(key)) {
-            res = m_target.appendFormat(false, "%s%g", prefix_(), value);
-        } else {
-            res = m_target.appendFormat(false, "%s\"%s\":%g", prefix_(), key, value);
+        const size_t len = m_target.length();
+        bool ok = appendPrefixAndKey_(key);
+        if (ok) {
+            if (!std::isfinite(value)) {
+                // JSON has no NaN/Inf
+                ok = m_target.append("null") == EmStrResult::success;
+            } else {
+                // Max significant digits: float 7, double 15 (i.e. no noise digits)
+                const int digits = std::is_same<T, float>::value ? 7 : 15;
+                ok = m_target.appendFormat(false, "%.*g", digits, static_cast<double>(value)) == EmStrResult::success;
+            }
         }
-        if (res != EmStrResult::success) {
+        if (!commitElement_(len, ok)) {
             return false;
         }
         markElementWritten_();
@@ -535,15 +605,12 @@ protected:
     bool addBool_(const char* key, bool value) {
         if (documentComplete_() ||
             !hasFreeNestedLevels()) {
-            return false;
+            return fail_();
         }
-        EmStrResult res = EmStrResult::failure;
-        if (isNullOrEmpty(key)) {
-            res = m_target.appendFormat(false, "%s%s", prefix_(), value ? "true" : "false");
-        } else {
-            res = m_target.appendFormat(false, "%s\"%s\":%s", prefix_(), key, value ? "true" : "false");
-        }
-        if (res != EmStrResult::success) {
+        const size_t len = m_target.length();
+        const bool ok = appendPrefixAndKey_(key) &&
+                        m_target.append(value ? "true" : "false") == EmStrResult::success;
+        if (!commitElement_(len, ok)) {
             return false;
         }
         markElementWritten_();
@@ -554,19 +621,16 @@ protected:
     bool addTimestamp_(const char* key, const EmEpochBase<T>& timestamp) {
         if (documentComplete_() ||
             !hasFreeNestedLevels()) {
-            return false;
+            return fail_();
         }
         EmStringS dt;
         if (!dt.toTimestamp(timestamp)) {
-            return false;
+            return fail_();
         }
-        EmStrResult res = EmStrResult::failure;
-        if (isNullOrEmpty(key)) {
-            res = m_target.appendFormat(false, "%s\"%s\"", prefix_(), dt.c_str());
-        } else {
-            res = m_target.appendFormat(false, "%s\"%s\":\"%s\"", prefix_(), key, dt.c_str());
-        }
-        if (res != EmStrResult::success) {
+        const size_t len = m_target.length();
+        const bool ok = appendPrefixAndKey_(key) &&
+                        appendQuoted_(dt.c_str());
+        if (!commitElement_(len, ok)) {
             return false;
         }
         markElementWritten_();
@@ -576,41 +640,46 @@ protected:
     bool addNull_(const char* key) {
         if (documentComplete_() ||
             !hasFreeNestedLevels()) {
-            return false;
+            return fail_();
         }
-        EmStrResult res = EmStrResult::failure;
-        if (isNullOrEmpty(key)) {
-            res = m_target.appendFormat(false, "%snull", prefix_());
-        } else {
-            res = m_target.appendFormat(false, "%s\"%s\":null", prefix_(), key);
-        }
-        if (res != EmStrResult::success) {
+        const size_t len = m_target.length();
+        const bool ok = appendPrefixAndKey_(key) &&
+                        m_target.append("null") == EmStrResult::success;
+        if (!commitElement_(len, ok)) {
             return false;
         }
         markElementWritten_();
         return true;
     }
 
+    template<typename T>
+    bool appendIntValue_(T value) {
+        if (std::is_signed<T>::value) {
+            return m_target.appendFormat(false, "%jd", static_cast<intmax_t>(value)) == EmStrResult::success;
+        }
+        return m_target.appendFormat(false, "%ju", static_cast<uintmax_t>(value)) == EmStrResult::success;
+    }
+
     // Base case: exactly one item remaining (no trailing comma needed)
     template<typename T> typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value, bool>::type
     appendArrayItem_(T item) {
-        if (std::is_signed<T>::value) {
-            return m_target.appendFormat(false, "%jd", static_cast<intmax_t>(item)) == EmStrResult::success;
-        } else {
-            return m_target.appendFormat(false, "%ju", static_cast<uintmax_t>(item)) == EmStrResult::success;
+        return appendIntValue_(item);
+    }
+    bool appendArrayItem_(double item)   {
+        if (!std::isfinite(item)) {
+            // JSON has no NaN/Inf
+            return m_target.append("null") == EmStrResult::success;
         }
+        return m_target.appendFormat(false, "%.4f", item) == EmStrResult::success;
     }
-    bool appendArrayItem_(double item)   { 
-        return m_target.appendFormat(false, "%.4f", item) == EmStrResult::success; 
-    }
-    bool appendArrayItem_(bool item)     { 
-        return m_target.appendFormat(false, "%s", item ? "true" : "false") == EmStrResult::success; 
+    bool appendArrayItem_(bool item)     {
+        return m_target.append(item ? "true" : "false") == EmStrResult::success;
     }
     bool appendArrayItem_(const char* item)  {
-        return m_target.appendFormat(false, "\"%s\"", item ? item : "") == EmStrResult::success;
+        return appendQuoted_(item);
     }
     bool appendArrayItem_(std::nullptr_t) {
-        return m_target.append("null") == EmStrResult::success; 
+        return m_target.append("null") == EmStrResult::success;
     }
     bool appendArrayItems_() { return true; } // Fallback base case for completely empty arrays e.g. addIntArray("empty")
 
@@ -627,24 +696,19 @@ protected:
                m_target.append(",") == EmStrResult::success &&
                appendArrayItems_(tail...); // Tail recursion unrolling
     }
-    
-    // Single item in 
-    bool appendStrArrayItem_(const char* item) {
-        return m_target.appendFormat(false, "\"%s\"", item ? item : "") == EmStrResult::success; 
-    }
 
     // Fallback base case for completely empty string arrays e.g. addStrArray("empty")
     bool appendStrArrayItems_(bool& /*hasElements*/, bool /*discardNullsOrEmpty*/) {
         return true;
-    } 
+    }
 
     // Single item left base case
     bool appendStrArrayItems_(bool& hasElements, bool discardNullsOrEmpty, const char* item) {
         if (discardIfNullOrEmpty_(discardNullsOrEmpty, item)) {
-            if (hasElements) {
-                m_target.append(",");
+            if (hasElements && m_target.append(",") != EmStrResult::success) {
+                return false;
             }
-            if (!appendStrArrayItem_(item)) {
+            if (!appendQuoted_(item)) {
                 return false;
             }
             hasElements = true;
@@ -655,16 +719,8 @@ protected:
     // Multiple items remaining: print head, add comma separator, recurse tail
     template<typename... Args>
     bool appendStrArrayItems_(bool& hasElements, bool discardNullsOrEmpty, const char* head, Args... tail) {
-        if (discardIfNullOrEmpty_(discardNullsOrEmpty, head)) {
-            if (hasElements) {
-                m_target.append(",");
-            }
-            if (!appendStrArrayItem_(head)) {
-                return false;
-            }
-            hasElements = true;
-        }       
-        return appendStrArrayItems_(hasElements, discardNullsOrEmpty, tail...);
+        return appendStrArrayItems_(hasElements, discardNullsOrEmpty, head) &&
+               appendStrArrayItems_(hasElements, discardNullsOrEmpty, tail...);
     }
 
     // Helper to discard null or empty strings if requested
@@ -677,7 +733,7 @@ protected:
 
     // Helper to handle commas between key-value pairs automatically
     const char* prefix_() {
-        // NOTE: we do not mark this element since the json string append might fail! 
+        // NOTE: we do not mark this element since the json string append might fail!
         return isFirstElement_() ? "" : ",";
     }
 
@@ -710,8 +766,9 @@ protected:
     EmStringBase& m_target;
     uint8_t m_level = 0;
     bool m_rootValueWritten = false;
+    bool m_hasError = false;
     uint32_t m_firstElementMask = 0;
-    LevelSequenceType m_nestedLevelTypes = 0; 
+    LevelSequenceType m_nestedLevelTypes = 0;
 };
 
 #endif // __EM_JSON_WRITER_H

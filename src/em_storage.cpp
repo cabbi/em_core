@@ -300,8 +300,9 @@ bool EmStorage::isSameString(const char* key, const char* value) const {
         return false;
     }
     // Check the actual string (+1 for the null termination)
-    EmSboBuffer<char, 512> currBuf(len+1);
-    esp_err_t err = nvs_get_str_(m_handle, key, currBuf.getBuffer(), &len+1);
+    size_t bufLen = len + 1;
+    EmSboBuffer<char, 512> currBuf(bufLen);
+    esp_err_t err = nvs_get_str_(m_handle, key, currBuf.getBuffer(), &bufLen);
     if (err != ESP_OK) {
         return false;
     }

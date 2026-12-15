@@ -21,11 +21,12 @@ enum class EmSyncFlags: uint8_t {
     // TODO: _valueChanged = 0x40   // The item value has changed
 };
 
-inline EmSyncFlags operator~ (EmSyncFlags a) { return static_cast<EmSyncFlags>(~static_cast<int>(a)); }
-inline EmSyncFlags operator|(EmSyncFlags a, EmSyncFlags b) { return static_cast<EmSyncFlags>(static_cast<int>(a) | static_cast<int>(b)); }
-inline EmSyncFlags operator&(EmSyncFlags a, EmSyncFlags b) { return static_cast<EmSyncFlags>(static_cast<int>(a) & static_cast<int>(b)); }
-inline EmSyncFlags& operator|=(EmSyncFlags& a, EmSyncFlags b) { return (EmSyncFlags&)((int&)(a) |= static_cast<int>(b)); }
-inline EmSyncFlags& operator&=(EmSyncFlags& a, EmSyncFlags b) { return (EmSyncFlags&)((int&)(a) &= static_cast<int>(b)); }
+inline EmSyncFlags operator~ (EmSyncFlags a) { return static_cast<EmSyncFlags>(static_cast<uint8_t>(~static_cast<uint8_t>(a))); }
+inline EmSyncFlags operator|(EmSyncFlags a, EmSyncFlags b) { return static_cast<EmSyncFlags>(static_cast<uint8_t>(a) | static_cast<uint8_t>(b)); }
+inline EmSyncFlags operator&(EmSyncFlags a, EmSyncFlags b) { return static_cast<EmSyncFlags>(static_cast<uint8_t>(a) & static_cast<uint8_t>(b)); }
+// NOTE: do NOT cast 'a' to 'int&': 'EmSyncFlags' is 1 byte, an 'int&' access touches 4 bytes!
+inline EmSyncFlags& operator|=(EmSyncFlags& a, EmSyncFlags b) { a = a | b; return a; }
+inline EmSyncFlags& operator&=(EmSyncFlags& a, EmSyncFlags b) { a = a & b; return a; }
 
 enum class CheckNewValueResult: int8_t {
     noChange = 0,

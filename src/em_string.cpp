@@ -3,13 +3,14 @@
 const char* EmStringBase::format(const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
-    format(fmt, args);
+    vformat(fmt, args);
     va_end(args);
     return m_buf;
 }
 
-const char* EmStringBase::format(const char* fmt, va_list args) {
-    vsnprintf(m_buf, m_capacity, fmt, args);
+const char* EmStringBase::vformat(const char* fmt, va_list args) {
+    // Buffer size is capacity + 1 (null terminator)
+    vsnprintf(m_buf, m_capacity + 1, fmt, args);
     return m_buf;
 }
 
@@ -27,8 +28,8 @@ EmStrResult EmStringBase::append(const char* data, size_t len, bool allowPartial
     if (!allowPartial && left < len) {
         return EmStrResult::failure;
     }
-    // Do the append
-    strncat(m_buf, data, len);
+    // Do the append (never more than the space left!)
+    strncat(m_buf, data, MIN(len, left));
     m_buf[capacity()] = '\0';
     return len > left ? EmStrResult::partial : EmStrResult::success;
 }
@@ -36,12 +37,12 @@ EmStrResult EmStringBase::append(const char* data, size_t len, bool allowPartial
 EmStrResult EmStringBase::appendFormat(bool allowPartial, const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
-    EmStrResult res = appendFormat(allowPartial, fmt, args);
+    EmStrResult res = vappendFormat(allowPartial, fmt, args);
     va_end(args);
     return res;
 }
 
-EmStrResult EmStringBase::appendFormat(bool allowPartial, const char* fmt, va_list args) {
+EmStrResult EmStringBase::vappendFormat(bool allowPartial, const char* fmt, va_list args) {
     if (isFull()) {
         return EmStrResult::failure;
     }

@@ -259,7 +259,7 @@ public:
     virtual void addInterfaces(EmAppInterface* interface, ...) {
         va_list args;
         va_start(args, interface);
-        extend(false, interface, args);
+        vextend(false, interface, args);
         va_end(args);
     }
 

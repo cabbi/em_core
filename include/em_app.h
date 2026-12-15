@@ -44,7 +44,7 @@ public:
         //       (i.e. setup already called!) in  thread safe mode!
         va_list args;
         va_start(args, interface);
-        extend(false, interface, args);
+        vextend(false, interface, args);
         va_end(args);
     }
 

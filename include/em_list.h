@@ -194,12 +194,14 @@ public:
     void extend(bool takeOwnership, T* item, ...) {
         va_list args;
         va_start(args, item);
-        extend(takeOwnership, item, args);
+        vextend(takeOwnership, item, args);
         va_end(args);
     }
 
     // Extend this list using a va_list (last argument MUST be nullptr).
-    void extend(bool takeOwnership, T* item, va_list args) {
+    // NOTE: named 'vextend' (not an 'extend' overload) since on RISC-V 'va_list' is a 'void*'
+    //       and a call like 'extend(false, item, nullptr)' would pick the wrong overload.
+    void vextend(bool takeOwnership, T* item, va_list args) {
         if (item == nullptr) return;
         append_(item, takeOwnership);
         T* nextItem = nullptr;

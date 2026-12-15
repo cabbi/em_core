@@ -94,7 +94,7 @@ public:
 template<size_t max_len>
 inline void log(EmLogLevel level, const char* context, const char* format, ...) {}
 template<size_t max_len>
-inline void log(EmLogLevel level, const char* context, const char* format, va_list args) {}
+inline void vlog(EmLogLevel level, const char* context, const char* format, va_list args) {}
 inline void log(EmLogLevel level, const char* context, const char* msg) {}
 inline void log(EmLogLevel level, const char* context, const __FlashStringHelper* msg) {}
 
@@ -224,7 +224,7 @@ public:
     }
 
     template<size_t max_len>
-    inline void log(EmLogLevel level, const char* format, va_list args) const {
+    inline void vlog(EmLogLevel level, const char* format, va_list args) const {
         if (checkLevel(level)) {
             writeToTargets_<max_len>(level, m_Context, format, args);
         }
@@ -302,7 +302,7 @@ inline void log(EmLogLevel level,
 }
 
 template<size_t max_len>
-inline void log(EmLogLevel level, 
+inline void vlog(EmLogLevel level, 
                 const char* context, 
                 const char* format,
                 va_list args) {
@@ -327,7 +327,7 @@ template<size_t max_len>
 inline void logInfo(const char* context, const char* format, ...) {
     va_list args;
     va_start(args, format);     
-    log<max_len>(EmLogLevel::info, context, format, args);
+    vlog<max_len>(EmLogLevel::info, context, format, args);
     va_end(args);
 }
 inline void logInfo(const char* context, const char* msg) {
@@ -341,7 +341,7 @@ template<size_t max_len>
 inline void logWarning(const char* context, const char* format, ...) {
     va_list args;
     va_start(args, format);     
-    log<max_len>(EmLogLevel::warning, context, format, args);
+    vlog<max_len>(EmLogLevel::warning, context, format, args);
     va_end(args);
 }
 inline void logWarning(const char* context, const char* msg) {
@@ -355,7 +355,7 @@ template<size_t max_len>
 inline void logError(const char* context, const char* format, ...) {
     va_list args;
     va_start(args, format);     
-    log<max_len>(EmLogLevel::error, context, format, args);
+    vlog<max_len>(EmLogLevel::error, context, format, args);
     va_end(args);
 }
 inline void logError(const char* context, const char* msg) {
@@ -370,7 +370,7 @@ inline void logDebug(const char* context, const char* format, ...) {
     #ifndef EM_LOG_NO_DEBUG
     va_list args;
     va_start(args, format);     
-    log<max_len>(EmLogLevel::debug, context, format, args);
+    vlog<max_len>(EmLogLevel::debug, context, format, args);
     va_end(args);
     #endif
 }

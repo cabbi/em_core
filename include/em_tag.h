@@ -265,11 +265,11 @@ public:
     virtual void add(EmTagBase* tag, ...) {
         va_list args;
         va_start(args, tag);
-        add(tag, args);
+        vadd(tag, args);
         va_end(args);
     }
 
-    virtual void add(EmTagBase* tag, va_list args) {
+    virtual void vadd(EmTagBase* tag, va_list args) {
         EmTagBase* pTag = tag;
         do {
             add(*pTag);
