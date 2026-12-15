@@ -44,16 +44,18 @@ bool EmHardwareSerial::begin(const uart_config_t& uart_config, int8_t rxPin, int
 
 size_t EmHardwareSerial::write(uint8_t c) {
     if (!isInitialized()) {
-        return -1;
+        return 0; // NOTE: size_t: -1 would be a huge "bytes written" value
     }
-    return uart_write_bytes(m_uartNum, &c, 1);
+    const int res = uart_write_bytes(m_uartNum, &c, 1);
+    return res > 0 ? static_cast<size_t>(res) : 0;
 }
 
 size_t EmHardwareSerial::write(const void *buffer, int buffLen) {
-    if (!isInitialized()) {
-        return -1;
+    if (!isInitialized() || buffer == nullptr || buffLen <= 0) {
+        return 0; // NOTE: size_t: -1 would be a huge "bytes written" value
     }
-    return uart_write_bytes(m_uartNum, buffer, buffLen);
+    const int res = uart_write_bytes(m_uartNum, buffer, buffLen);
+    return res > 0 ? static_cast<size_t>(res) : 0;
 }
 
 void EmHardwareSerial::flushRxBuffer() {
@@ -89,19 +91,24 @@ int EmHardwareSerial::getBaudRate() {
 }
 
 bool EmHardwareSerial::setBaudRate(int baudRate) {
-    if (!isInitialized()) {
+    if (!isInitialized() || baudRate <= 0) {
+        return false;
+    }
+    if (uart_set_baudrate(m_uartNum, baudRate) != ESP_OK) {
         return false;
     }
     m_currentBaud = baudRate;
-    return uart_set_baudrate(m_uartNum, baudRate) == ESP_OK;
+    return true;
 }
 
 int EmHardwareSerial::available() {
     if (!isInitialized()) {
-        return -1;
+        return 0; // NOTE: -1 would be "true" in 'while (available())' loops
     }
     size_t length = 0;
-    uart_get_buffered_data_len(m_uartNum, &length);
+    if (uart_get_buffered_data_len(m_uartNum, &length) != ESP_OK) {
+        return 0;
+    }
     return (int)length;
 }
 

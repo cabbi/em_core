@@ -279,6 +279,12 @@ protected:
 }; // EmLog class
 
 // Global methods
+//
+// NOTE about the "max_len" template parameter of the formatted log methods:
+//   the message is formatted into a "max_len + 1" bytes buffer allocated on the CALLER task stack
+//   (since methods are inlined, the space might be reserved even if the log level is disabled).
+//   Keep "max_len" small in tasks with small stacks (e.g. system event task, timers).
+//   Longer messages are truncated.
 template<size_t max_len>
 inline void writeToTargets_(EmLogLevel level, 
                             const char* context, 

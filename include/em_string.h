@@ -9,6 +9,9 @@
 #include <ctype.h>
 
 #include "em_defs.h"
+#ifdef EM_STD_LIB
+#include <functional> // std::hash specialization below
+#endif
 #include "em_epoch.h"
 #include "em_optional.h"
 
@@ -459,6 +462,10 @@ namespace std {
     };
 }
 
+// FNV-1a hash of a string (32 bit on 32 bit platforms). NOTE: used for NVS long keys, do not change!
 size_t calculateHash(const char* str);
+
+// FNV-1a 64 bit hash of a string (i.e. collisions are practically impossible)
+uint64_t calculateHash64(const char* str);
 
 #endif // __EM_STRING__H_

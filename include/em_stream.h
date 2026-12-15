@@ -78,9 +78,11 @@ class EmStream: public EmStreamRx, public EmStreamTx {
 class EmPrint: public EmStreamTx {
 public:   
     size_t print(const char* s) {
-        size_t len = strlen(s);
-        for (int i=0; i<len; i++) write(s[i]);
-        return len;
+        if (s == nullptr) {
+            return 0;
+        }
+        // Write the whole string at once (i.e. not one driver call per char)
+        return write(s, static_cast<int>(strlen(s)));
     }
     size_t print(int n) { return printf("%d", n); }
     

@@ -22,8 +22,12 @@
     #define EM_MULTITHREAD
     #define EM_NVS
     #define EM_TIME
-#ifdef CONFIG_IDF_TARGET_ESP32S3
-    #define EM_MULTICORE  
+#if defined(ESP_PLATFORM) || defined(ESP32)
+    #include "soc/soc_caps.h"
+#endif
+// Multi core chips (e.g. ESP32, ESP32-S3, ESP32-P4) unless FreeRTOS is set to run on a single core
+#if defined(SOC_CPU_CORES_NUM) && (SOC_CPU_CORES_NUM > 1) && !defined(CONFIG_FREERTOS_UNICORE)
+    #define EM_MULTICORE
     #define EM_CORES_COUNT 2
 #else
     #define EM_CORES_COUNT 1
@@ -41,13 +45,18 @@
     #endif
     };
 
-    // Feed the watchdog to prevent it from resetting the system
-    // This is needed when the task is paused for a long time (e.g. waiting for WiFi connection)
-    // or when the task function execution takes a long time (e.g. performing a long operation)
+    // Pauses the task for at least 'pauseMs' milliseconds.
+    // The pause is rounded UP to the tick period (e.g. with a 100Hz tick, 1..10ms -> 1 tick = 10ms),
+    // so the task never waits less than requested (e.g. sensor timings).
+    // Since the task really sleeps, lower priority tasks (e.g. IDLE) can run and the task
+    // watchdog is fed.
     //
-    // The 'yieldIfNoTicks' set to true ensures the task is yield so the watchdog is refreshed.
+    // 'yieldIfNoTicks' is used only for 'pauseMs' = 0: if true the task yields to other
+    // ready tasks of same or higher priority (NOTE: a yield does NOT let IDLE run!).
     inline void tDelay(uint32_t pauseMs, bool yieldIfNoTicks) {
-        TickType_t ticks = pdMS_TO_TICKS(pauseMs);
+        // NOTE: 'pdMS_TO_TICKS' rounds down (e.g. 5ms -> 0 ticks at 100Hz)!
+        const TickType_t ticks = static_cast<TickType_t>(
+            (static_cast<uint64_t>(pauseMs) * configTICK_RATE_HZ + 999) / 1000);
         if (ticks > 0) {
             vTaskDelay(ticks);
         } else 
@@ -138,8 +147,17 @@ inline bool isNullOrEmpty(const char* str) {
 
 // Returns the power of 10`^ exp as an integer number
 // This method will avoid using the "double pow10(...)" implementation
+// Returns 10^exp as integer (exp > 9 overflows int32_t: INT32_MAX is returned)
 inline int32_t iPow10(size_t exp) {
-    return static_cast<int32_t>(pow(10, static_cast<double>(exp)));
+    // NOTE: no 'pow' (i.e. floating point result might be 99.999.. -> 99)
+    int32_t res = 1;
+    for (size_t i = 0; i < exp; ++i) {
+        if (res > INT32_MAX / 10) {
+            return INT32_MAX;
+        }
+        res *= 10;
+    }
+    return res;
 }
 
 // Returns the integer rounded number
@@ -152,8 +170,9 @@ inline int32_t iRound(real_type num) {
 // Returns the float or double rounded number with the required decimal digits precision
 template <class real_type>
 inline real_type fRound(real_type num, uint8_t decimal_digits) {
-    float digitsFactor = pow(10, decimal_digits);
-    return round(num*digitsFactor)/digitsFactor;
+    // NOTE: factor has the same precision of the number (i.e. a 'float' factor loses double precision)
+    const real_type digitsFactor = static_cast<real_type>(pow(10, decimal_digits));
+    return static_cast<real_type>(round(num*digitsFactor)/digitsFactor);
 }
 
 

@@ -100,9 +100,12 @@ public:
 
 
     EmTagValue(const EmTagValue& other) {
+#ifdef EM_MULTITHREAD
+        EmMutexLock lock(other.m_mutex); // 'other' might be changed by another task
+#endif
         m_type = other.m_type;
         m_value = other.m_value;
-    };
+    }
 
     EmTagValue& operator=(const EmTagValue& other) {
         if (this != &other) {
@@ -525,7 +528,10 @@ public:
     }
 
     void fromValue(const EmTagValue& tagValue) {
-        m_buf[0] = static_cast<char>(tagValue.getType());
+#ifdef EM_MULTITHREAD
+        EmMutexLock lock(tagValue.m_mutex); // Read type and value consistently
+#endif
+        m_buf[0] = static_cast<char>(tagValue.m_type);
         memcpy(&m_buf[1], &tagValue.m_value, sizeof(EmTagValue::EmTagValueUnion));
     }   
 
@@ -536,7 +542,11 @@ public:
         }
         EmTagValueType type = static_cast<EmTagValueType>(m_buf[0]);
         // Read value
-        tagValue.setValue_(type, *reinterpret_cast<const EmTagValue::EmTagValueUnion*>(&m_buf[1]));
+        // NOTE: copy into an aligned union ('&m_buf[1]' is not aligned: reading it in place
+        //       might fault on some CPUs, e.g. RISC-V)
+        EmTagValue::EmTagValueUnion value;
+        memcpy(&value, &m_buf[1], sizeof(value));
+        tagValue.setValue_(type, value);
         return true;
     }
 

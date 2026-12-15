@@ -139,12 +139,15 @@ public:
 
     // Append an element by reference.
     // If 'takeOwnership' is true, creates a heap copy of 'item' (requires copy constructor).
-    void append(const T& item, bool takeOwnership) {
+    // Returns false if the item was not added (i.e. 'T' has no copy constructor).
+    bool append(const T& item, bool takeOwnership) {
         if (takeOwnership) {
-            append_(_cloneItem<T>(item, 0), true);
-        } else {
-            append_(const_cast<T*>(&item), false);
+            T* pCopy = _cloneItem<T>(item, 0);
+            append_(pCopy, true);
+            return pCopy != nullptr;
         }
+        append_(const_cast<T*>(&item), false);
+        return true;
     }
 
     // Append an element pointer at the end of the list.
@@ -158,12 +161,18 @@ public:
     }
 
     // Insert an element by reference at the beginning of the list.
-    void insertFirst(const T& item, bool takeOwnership) {
+    // Returns false if the item was not added (i.e. 'takeOwnership' and 'T' has no copy constructor).
+    bool insertFirst(const T& item, bool takeOwnership) {
         if (takeOwnership) {
-            insertFirst(_cloneItem<T>(item, 0), true);
-        } else {
-            insertFirst(const_cast<T*>(&item), false);
+            T* pCopy = _cloneItem<T>(item, 0);
+            if (pCopy == nullptr) {
+                return false;
+            }
+            insertFirst(pCopy, true);
+            return true;
         }
+        insertFirst(const_cast<T*>(&item), false);
+        return true;
     }
 
     // Insert an element pointer at the beginning of the list.

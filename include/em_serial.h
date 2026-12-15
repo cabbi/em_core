@@ -79,7 +79,7 @@ public:
     void flushRxBuffer() override {
         // NOTE: tried to use 'uart_flush_input' but it goes too deep into esp32 implementation!
         int n;
-        while (n = available() > 0){
+        while ((n = available()) > 0){
             while (n--) read();
         }
     }

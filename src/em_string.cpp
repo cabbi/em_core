@@ -357,8 +357,8 @@ EmStrResult EmStringBase::set_(char* buf,
 // Hash specialization for EmStringBase to be used in unordered containers
 template<size_t Size> struct FnvConstants;
 template<> struct FnvConstants<8> {
-    static constexpr size_t offsetBasis = (size_t)14695981039346656037ULL; // Casting to avoid compilation error!
-    static constexpr size_t prime       = (size_t)1099511628211ULL;
+    static constexpr uint64_t offsetBasis = 14695981039346656037ULL;
+    static constexpr uint64_t prime       = 1099511628211ULL;
 };
 template<> struct FnvConstants<4> {
     static constexpr size_t offsetBasis = 2166136261U;
@@ -368,10 +368,28 @@ template<> struct FnvConstants<4> {
 size_t calculateHash(const char* str) {
     using Traits = FnvConstants<sizeof(size_t)>;
     
-    const char* p = str;
     size_t hash = Traits::offsetBasis;    
+    if (str == nullptr) {
+        return hash;
+    }
+    const char* p = str;
     while (*p) {
         hash ^= static_cast<size_t>(*p++);
+        hash *= Traits::prime;
+    }
+    return hash;
+}
+
+uint64_t calculateHash64(const char* str) {
+    using Traits = FnvConstants<8>;
+    
+    uint64_t hash = Traits::offsetBasis;    
+    if (str == nullptr) {
+        return hash;
+    }
+    const char* p = str;
+    while (*p) {
+        hash ^= static_cast<uint64_t>(static_cast<unsigned char>(*p++));
         hash *= Traits::prime;
     }
     return hash;

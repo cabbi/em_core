@@ -1,5 +1,6 @@
 #ifdef ESP_PLATFORM
 #include <stdio.h>
+#include <mutex>
 
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"
@@ -44,22 +45,9 @@ int digitalRead(int pin) {
     return gpio_get_level((gpio_num_t)pin);
 }
 
-template<class T>
-T readAnalog(uint8_t pin, uint16_t iterations, uint16_t iterationDelayMs) {
-    uint16_t min = 65535, max = 0;
-    uint32_t sum = 0;
-    for (uint16_t i = 0; i < iterations; i++) {
-        uint32_t ms = i == 0 ? 0 : iterationDelayMs;
-        if (ms > 0) {
-            tDelay(ms, true);
-        }
-        uint16_t adc = analogRead(pin);
-        sum += adc;
-        if (adc < min) min = adc;
-        if (adc > max) max = adc;
-    }
-    return static_cast<T>(sum - max - min)/static_cast<T>(iterations-2);
-}
+
+// Guards the ADC1 lazy initialization and reads (i.e. 'analogRead' called from multiple tasks)
+static std::mutex adc1_mutex;
 
 // Global handle for ADC1 unit
 static adc_oneshot_unit_handle_t adc1_handle = NULL;
@@ -115,29 +103,38 @@ int analogRead(int pin) {
         return 0; 
     }
 
+    if (static_cast<size_t>(channel) >= sizeof(adc1_chan_configured)/sizeof(adc1_chan_configured[0])) {
+        return 0;
+    }
+
+    std::lock_guard<std::mutex> lock(adc1_mutex);
+
     // Unit Configuration
     if (adc1_handle == NULL) {
-        adc_oneshot_unit_init_cfg_t init_config;
+        adc_oneshot_unit_init_cfg_t init_config = {}; // Zero-init (i.e. any new field gets its default)
         init_config.unit_id = ADC_UNIT_1;
         #if CONFIG_IDF_TARGET_ESP32C6
             init_config.clk_src = ADC_DIGI_CLK_SRC_DEFAULT;
         #elif CONFIG_IDF_TARGET_ESP32S3
             init_config.clk_src = ADC_RTC_CLK_SRC_DEFAULT;
-        #else
-            init_config.clk_src = 0; 
         #endif
         init_config.ulp_mode = ADC_ULP_MODE_DISABLE;
-        
-        adc_oneshot_new_unit(&init_config, &adc1_handle); 
+
+        if (adc_oneshot_new_unit(&init_config, &adc1_handle) != ESP_OK) {
+            adc1_handle = NULL; // Retry on next call
+            return 0;
+        }
     }
 
     // Channel Configuration (No out-of-order errors)
     if (!adc1_chan_configured[channel]) {
-        adc_oneshot_chan_cfg_t config;
+        adc_oneshot_chan_cfg_t config = {};
         config.atten = ADC_ATTEN_DB_12;         // Fallback to DB_11 if DB_12 is missing
         config.bitwidth = ADC_BITWIDTH_DEFAULT; // 12-bit width (0-4095)
-        
-        adc_oneshot_config_channel(adc1_handle, channel, &config);
+
+        if (adc_oneshot_config_channel(adc1_handle, channel, &config) != ESP_OK) {
+            return 0; // Retry on next call
+        }
         adc1_chan_configured[channel] = true;
     }
 

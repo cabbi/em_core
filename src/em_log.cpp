@@ -40,7 +40,19 @@ void EmLog::log(EmLogLevel level, const __FlashStringHelper* msg) const {
     }
 }
 
+#ifdef EM_MULTITHREAD
+#include <mutex>
+// Serializes the writes to the targets so log lines of different tasks do not interleave
+// (e.g. a target printing level, context and message with multiple calls).
+// NOTE: recursive since a target might log by itself.
+static std::recursive_mutex g_logWriteMutex;
+#define EM_LOG_WRITE_LOCK std::lock_guard<std::recursive_mutex> logLock(g_logWriteMutex)
+#else
+#define EM_LOG_WRITE_LOCK
+#endif
+
 void writeToTargets_(EmLogLevel level, const char* context, const char* msg) { 
+    EM_LOG_WRITE_LOCK;
     for(uint8_t i=0; i<EmLog::getTargetsCount(); i++) {
         EmLog::getTarget(i).write(level, context, msg);
     }
@@ -49,6 +61,7 @@ void writeToTargets_(EmLogLevel level, const char* context, const char* msg) {
 void writeToTargets_(EmLogLevel level, 
                      const char* context, 
                      const __FlashStringHelper* msg) { 
+    EM_LOG_WRITE_LOCK;
     for(uint8_t i=0; i<EmLog::getTargetsCount(); i++) {
         EmLog::getTarget(i).write(level, context, msg);
     }

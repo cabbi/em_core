@@ -5,11 +5,13 @@
 
 #include "em_string.h"
 
-#include <map>
-#include <cstddef>
 #include <type_traits>
 
-// A tiny string map class that stores hash instead of the string itself to safe memory.
+// A tiny string map class that stores a 64 bit hash instead of the string itself to save memory.
+// NOTE:
+//  - Keys are identified by their 64 bit FNV-1a hash (i.e. collisions are practically impossible).
+//  - Not thread safe: guard it with a mutex if used by multiple tasks.
+//  - If T is a pointer, the map owns the objects (i.e. deleted on overwrite and clear).
 template <typename T>
 class EmStringMap {
 public:
@@ -31,7 +33,7 @@ public:
     }
 
     void set(const char* key, const T& value) {
-        size_t hash = calculateHash(key);
+        const uint64_t hash = calculateHash64(key);
         
         // Compile-time check: If T is a pointer, safely delete the old object before overwriting
         if constexpr (std::is_pointer_v<T>) {
@@ -44,12 +46,12 @@ public:
         m_map[hash] = value;
     }
 
-    void get(const EmStringBase& key, T& outValue) const {
-        get(key.c_str(), outValue);
+    bool get(const EmStringBase& key, T& outValue) const {
+        return get(key.c_str(), outValue);
     }
 
     bool get(const char* key, T& outValue) const {
-        size_t hash = calculateHash(key);
+        const uint64_t hash = calculateHash64(key);
         auto it = m_map.find(hash);
         if (it != m_map.end()) {
             outValue = it->second;
@@ -63,7 +65,7 @@ public:
     }
 
     T getOrDefault(const char* key, const T& defaultValue) const {
-        size_t hash = calculateHash(key);
+        const uint64_t hash = calculateHash64(key);
         auto it = m_map.find(hash);
         if (it != m_map.end()) {
             return it->second;
@@ -76,7 +78,7 @@ public:
     }
 
     T& operator[](const char* key) {
-        return m_map[calculateHash(key)];
+        return m_map[calculateHash64(key)];
     }
 
     T operator[](const EmStringBase& key) const {
@@ -84,7 +86,7 @@ public:
     }
 
     T operator[](const char* key) const {
-        size_t hash = calculateHash(key);
+        const uint64_t hash = calculateHash64(key);
         auto it = m_map.find(hash);
         if (it != m_map.end()) {
             return it->second;
@@ -97,7 +99,7 @@ public:
     }
 
     bool contains(const char* key) const {
-        return m_map.find(calculateHash(key)) != m_map.end();
+        return m_map.find(calculateHash64(key)) != m_map.end();
     }
 
     void clear() {
@@ -111,7 +113,7 @@ public:
     }
 
 private:
-    std::map<size_t, T> m_map;
+    std::map<uint64_t, T> m_map;
 };
 
 
