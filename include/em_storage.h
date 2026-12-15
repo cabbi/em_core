@@ -311,7 +311,9 @@ public:
         if constexpr (std::is_same_v<cleanType, bool>) {
             int8_t v;
             err = nvs_get_i8(m_handle, key, &v);
-            value = static_cast<T>(v);
+            if (err == ESP_OK) {
+                value = (v != 0);
+            }
         } 
         else if constexpr (std::is_integral_v<T>) {
             if constexpr (sizeof(T) == 1) {
@@ -400,19 +402,21 @@ public:
         return true;
     }
 
+    // Returns the stored value or 'T()' if it cannot be read.
     template<typename T>
     T getValue(const char* key) const {
-        T value;
-        if (getBytes(key, &value, sizeof(value)) == sizeof(value)) {
+        T value = T();
+        if (getValue(key, value)) {
             return value;
         }
         return T();
     }
     bool getValue(const char* key, EmTagValue& value) const;
     bool getString(const char* key, EmStringBase& value) const {
-        size_t len = getString(key, value.buffer(), value.capacity());
-        return len;
+        // Buffer size is capacity + 1 (null terminator)
+        return getString(key, value.buffer(), value.capacity() + 1);
     }
+    // NOTE: 'maxLen' is the 'value' buffer size (i.e. including the null terminator)
     bool getString(const char* key, char* value, const size_t maxLen) const;
     bool getBytes(const char* key, void * buf, size_t maxLen) const;
 
@@ -523,7 +527,8 @@ public:
                                      void* userArgs=nullptr);
 
     // Generates a valid NVS key (NVS_KEY_NAME_MAX_SIZE-1 characters) from a long string.
-    // If the input exceeds NVS_KEY_NAME_MAX_SIZE-1 chars, it computes a 56-bit hash and converts it to HEX.
+    // If the input exceeds NVS_KEY_NAME_MAX_SIZE-1 chars, it computes a hash and converts it to HEX.
+    // NOTE: the hash is 'size_t' (i.e. 32 bit on ESP32) so collisions are more likely than a 56 bit hash.
     // keyBuffer is always set to the 'key' even if input does not exceeds NVS_KEY_NAME_MAX_SIZE-1 chars.
     static const char* getNvsKey(const char* key, EmNvsKeyString& keyBuffer);
 

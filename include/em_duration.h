@@ -37,6 +37,12 @@ public:
     EmDuration_(const EmDuration_& other) :
         m_durationUnits(static_cast<T>(other.m_durationUnits)) {}
 
+    // NOTE: needed since the atomic member 'm_durationUnits' has no copy assignment.
+    EmDuration_& operator=(const EmDuration_& other) {
+        m_durationUnits = static_cast<T>(other.m_durationUnits);
+        return *this;
+    }
+
     // Operators
     bool operator ==(const EmDuration_& other) const {
         return m_durationUnits == other.m_durationUnits;
@@ -196,6 +202,7 @@ public:
         uint16_t days, hours, minutes, seconds;
         to(days, hours, minutes, seconds);
         if (shouldPrint_(days, printedElements, mode, maxElementsToPrint)) {
+            printedElements++;
             res = str.appendFormat(false, "%u%s%s", days, daysTag, separator);
             if (res != EmStrResult::success) {
                 return res;
@@ -248,7 +255,9 @@ public:
         EmDuration_<1000, T, I>(milliseconds) {}
 
     EmHiResDuration_(const EmHiResDuration_& other):
-        EmDuration_<1000, T, I>(static_cast<T>(other.durationUnits())) {} 
+        EmDuration_<1000, T, I>(static_cast<T>(other.durationUnits())) {}
+
+    EmHiResDuration_& operator=(const EmHiResDuration_& other) = default;
 
     void to(uint16_t& hours,
             uint16_t& minutes,
@@ -281,24 +290,28 @@ public:
         uint16_t hours, minutes, seconds, millis;
         to(hours, minutes, seconds, millis);
         if (shouldPrint_(hours, printedElements, mode, maxElementsToPrint)) {
+            printedElements++;
             res = str.appendFormat(false, "%u%s%s", hours, hoursTag, separator);
             if (res != EmStrResult::success) {
                 return res;
             }
         }  
         if (shouldPrint_(minutes, printedElements, mode, maxElementsToPrint)) {
+            printedElements++;
             res = str.appendFormat(false, "%u%s%s", minutes, minsTag, separator);
             if (res != EmStrResult::success) {
                 return res;
             }   
         }
         if (shouldPrint_(seconds, printedElements, mode, maxElementsToPrint)) {
+            printedElements++;
             res = str.appendFormat(false, "%u%s%s", seconds, secsTag, separator);
             if (res != EmStrResult::success) {
                 return res;
             }
         }
-        if (shouldPrint_(milliseconds, printedElements, mode, maxElementsToPrint)) {
+        if (shouldPrint_(millis, printedElements, mode, maxElementsToPrint)) {
+            printedElements++;
             res = str.appendFormat(false, "%u%s%s", millis, millisTag, separator);
             if (res != EmStrResult::success) {
                 return res;

@@ -67,18 +67,21 @@ public:
     }
 
     // Starts the task if it is not already running.
-    // Returns false if task is not stopped.
+    // Returns false if task is not stopped or the task creation failed.
     bool start() {
         // Is task in pause mode?
-        if (status() == EmTaskStatus::paused) {
-            m_status.store(EmTaskStatus::running);
+        EmTaskStatus expected = EmTaskStatus::paused;
+        if (m_status.compare_exchange_strong(expected, EmTaskStatus::running)) {
             return true;
         }
         // We will start a new task so previous task, if any, must be stopped
-        if (status() != EmTaskStatus::stopped) {
+        expected = EmTaskStatus::stopped;
+        if (!m_status.compare_exchange_strong(expected, EmTaskStatus::running)) {
             return false;
         }
-        TaskHandle_t taskHandle;
+        // NOTE: status is set to 'running' BEFORE creating the task, since the new task
+        //       might run immediately (e.g. higher priority) and must find itself running.
+        TaskHandle_t taskHandle = nullptr;
         BaseType_t res = xTaskCreatePinnedToCore(EmTask::taskLoop_,
                                                  m_name,
                                                  m_stackSize,
@@ -86,10 +89,16 @@ public:
                                                  static_cast<UBaseType_t>(m_priority),
                                                  &taskHandle,
                                                  static_cast<BaseType_t>(m_coreId));
-        if (res == pdPASS) {
-            m_status.store(EmTaskStatus::running);
-            m_taskHandle.store(taskHandle);
-        }     
+        if (res != pdPASS) {
+            m_status.store(EmTaskStatus::stopped);
+            return false;
+        }
+        // The task stores its own handle as first thing, here we only set it
+        // in case the task did not run yet (and it is not already stopped).
+        TaskHandle_t noHandle = nullptr;
+        if (status() != EmTaskStatus::stopped) {
+            m_taskHandle.compare_exchange_strong(noHandle, taskHandle);
+        }
         return true;
     }
 
@@ -117,19 +126,25 @@ public:
         }
         EmTimeout timeout_(timeout);
         while (status()==EmTaskStatus::pausing && !timeout_.isElapsed(true)) {
-            vTaskDelay(1 / portTICK_PERIOD_MS);
-        }        
+            // NOTE: wait at least 1 tick ('1 / portTICK_PERIOD_MS' is 0 at 100Hz -> busy loop!)
+            vTaskDelay(1);
+        }
         return status() == EmTaskStatus::paused;
     }
 
     // Triggers the task to be stopped and exits immediately.
-    // Returns false if task is not running.
+    // Returns false if task is not running or paused.
     bool stop() {
-        if (isNotRunning()) {
-            return false;
+        // NOTE: a paused (or pausing) task can be stopped as well
+        EmTaskStatus cur = status();
+        while (cur == EmTaskStatus::running ||
+               cur == EmTaskStatus::pausing ||
+               cur == EmTaskStatus::paused) {
+            if (m_status.compare_exchange_weak(cur, EmTaskStatus::stopping)) {
+                return true;
+            }
         }
-        m_status.store(EmTaskStatus::stopping);
-        return true;
+        return false;
     }
 
     // Waits for the task to be stopped up to 'timeoutMs' milliseconds duration.
@@ -146,8 +161,9 @@ public:
         }
         EmTimeout timeout_(timeout);
         while (status()==EmTaskStatus::stopping && !timeout_.isElapsed(true)) {
-            vTaskDelay(1 / portTICK_PERIOD_MS);
-        }        
+            // NOTE: wait at least 1 tick ('1 / portTICK_PERIOD_MS' is 0 at 100Hz -> busy loop!)
+            vTaskDelay(1);
+        }
         return status() == EmTaskStatus::stopped;
     }
 
@@ -199,7 +215,19 @@ protected:
 
     static void taskLoop_(void* taskParam) {
         EmTask* pThis = static_cast<EmTask*>(taskParam);
-        if (pThis != nullptr && pThis->m_taskFunction != nullptr) {
+        if (pThis != nullptr) {
+            // Store our own handle (i.e. 'start' might not have stored it yet)
+            TaskHandle_t noHandle = nullptr;
+            pThis->m_taskHandle.compare_exchange_strong(noHandle, xTaskGetCurrentTaskHandle());
+        }
+        if (pThis == nullptr || pThis->m_taskFunction == nullptr) {
+            // Nothing to run: a FreeRTOS task function must never return!
+            if (pThis != nullptr) {
+                pThis->kill_(nullptr);
+            }
+            vTaskDelete(nullptr);
+        }
+        {
             while (true) {
                 // Perform user task and check requested action
                 if (pThis->isRunning()) {

@@ -6,6 +6,8 @@
     #include <HardwareSerial.h>
 #elif ESP_PLATFORM
     #include "driver/uart.h"
+    #include "freertos/FreeRTOS.h"
+    #include "freertos/task.h"
 #endif
 
 #include <string>
@@ -41,11 +43,16 @@ public:
         size_t startMillis = millis();
         size_t bytesRead = 0;
         while (bytesRead < length && (millis() - startMillis) < timeoutMillis) {
-            int bytesAvailable = available(); 
+            int bytesAvailable = available();
             if (bytesAvailable > 0) {
                 size_t bytesRemaining = length - bytesRead;
-                bytesRead += readBytes(&buffer[bytesRead], 
-                                       bytesAvailable > bytesRemaining ? bytesRemaining : bytesAvailable);
+                bytesRead += readBytes(&buffer[bytesRead],
+                                       static_cast<size_t>(bytesAvailable) > bytesRemaining ? bytesRemaining : static_cast<size_t>(bytesAvailable));
+            } else {
+#ifdef ESP_PLATFORM
+                // Nothing to read: sleep 1 tick (i.e. do not starve lower priority tasks)
+                vTaskDelay(1);
+#endif
             }
         }
         return bytesRead;

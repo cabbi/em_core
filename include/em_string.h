@@ -142,7 +142,7 @@ public:
         return append(str.c_str(), allowPartial);
     }
     EmStrResult append(const char* str, bool allowPartial = false) {
-        return append(str, strlen(str), allowPartial);  
+        return append(str, str ? strlen(str) : 0, allowPartial);
     }
     EmStrResult append(const char* data, size_t len, bool allowPartial);
 
@@ -171,8 +171,11 @@ public:
         }
         struct tm timeinfo;
         time_t epochTime = static_cast<time_t>(epoch.value);
-        gmtime_r(&epochTime, &timeinfo); 
-        return strftime(m_buf, m_capacity, "%Y-%m-%dT%H:%M:%SZ", &timeinfo) > 0;
+        if (gmtime_r(&epochTime, &timeinfo) == nullptr) {
+            return false;
+        }
+        // Buffer size is capacity + 1 (null terminator)
+        return strftime(m_buf, m_capacity + 1, "%Y-%m-%dT%H:%M:%SZ", &timeinfo) > 0;
     }    
 
     // Gets the string buffer.
@@ -262,8 +265,9 @@ public:
     //       (e.g. If string length is 5 and you set the char at index 7, 
     //             you will still have a string of length 5)
     // Returns false if 'i' is out of capacity.
+    // NOTE: index 'capacity()' is the null terminator slot so it cannot be set.
     bool setAt(size_t i, char c) {
-        if (i > capacity()) {
+        if (i >= capacity()) {
             return false;
         }
         m_buf[i] = c;

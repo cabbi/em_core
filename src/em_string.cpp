@@ -121,12 +121,38 @@ bool EmStringBase::toInt(int32_t& value, bool strictParse) const {
 }
 
 bool EmStringBase::toUInt(uint32_t& value, bool strictParse) const {
-    int32_t signedVal = 0;
-    bool success = toInt(signedVal, strictParse);
-    if (success) {
-        value = static_cast<uint32_t>(signedVal);
+    const char* str = m_buf;
+
+    // Skip leading whitespace (standard spaces)
+    while (*str == ' ' || *str == '\t' || *str == '\n' || *str == '\r') {
+        str++;
     }
-    return success;
+
+    // Optional '+' sign (negative numbers are not allowed)
+    if (*str == '+') {
+        str++;
+    }
+
+    // Must have at least one digit
+    if (!isdigit((unsigned char)*str)) return false;
+
+    uint32_t result = 0;
+    while (*str && isdigit((unsigned char)*str)) {
+        const uint32_t digit = static_cast<uint32_t>(*str - '0');
+        if (result > UINT32_MAX / 10 || (result == UINT32_MAX / 10 && digit > UINT32_MAX % 10)) {
+            return false; // Overflow
+        }
+        result = result * 10 + digit;
+        str++;
+    }
+
+    // Strict: strictly no trailing characters allowed
+    if (strictParse && *str != '\0') {
+        return false;
+    }
+
+    value = result;
+    return true;
 }
 
 bool EmStringBase::startsWith(const char* prefix) const {
@@ -203,8 +229,9 @@ EmStrResult EmStringBase::getToken(size_t tokenIndex, char separator, char* out,
         len = length() - startIndex;
     }
 
+    // NOTE: 'outMaxStrLen' is the max string length (i.e. 'out' buffer size must be outMaxStrLen + 1)
     EmStrResult res = EmStrResult::success;
-    if (len >= outMaxStrLen) {
+    if (len > outMaxStrLen) {
         // Not enough space in out
         len = outMaxStrLen;
         res = EmStrResult::partial; 
@@ -242,16 +269,23 @@ bool EmStringBase::isToken(size_t tokenIndex, char separator, const char* token)
 }
 
 EmStrResult EmStringBase::substring(int beginIndex, int endIndex, char* out, size_t outMaxStrLen) const {
-    if (!normalizeIndex(beginIndex) || !normalizeIndex(endIndex)) {
-        return EmStrResult::failure;
-    }
     if (!out){
         return EmStrResult::failure;
     }
-    
+    // Always clear the output (i.e. also on failure)
     out[0] = '\0';
     if (outMaxStrLen == 0) {
         return EmStrResult::failure;
+    }
+    if (!normalizeIndex(beginIndex)) {
+        return EmStrResult::failure;
+    }
+    // NOTE: 'endIndex' is exclusive so it can be equal to (or, clamped, greater than) the string length
+    if (endIndex < 0) {
+        endIndex = static_cast<int>(length()) + endIndex;
+        if (endIndex < 0) {
+            return EmStrResult::failure;
+        }
     }
 
     const size_t len = length();

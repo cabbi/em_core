@@ -128,6 +128,11 @@ public:
         return read(buffer, length, 100);
     }
     virtual size_t read(uint8_t* buffer, size_t length, uint32_t timeout_ms);
+    // Reads 'length' bytes waiting up to 'timeoutMillis' (the task sleeps while waiting for data).
+    using EmStreamRx::readBytes;
+    virtual size_t readBytes(uint8_t* buffer, size_t length, size_t timeoutMillis) override {
+        return read(buffer, length, static_cast<uint32_t>(timeoutMillis));
+    }
  	virtual size_t write(uint8_t byte) override;
 	virtual size_t write(const void* buffer, int buffLen) override;
 	virtual void flush(bool txOnly=true) override;

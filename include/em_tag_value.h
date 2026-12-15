@@ -6,6 +6,9 @@
 #ifdef EM_STD_LIB // Need standard library 
 
 #include <type_traits>
+#include <cmath>
+#include <limits>
+#include <stdint.h>
 
 #include "em_list.h"
 #include "em_value.h"
@@ -193,57 +196,35 @@ public:
         return EmGetValueResult::failed;
     }
 
+    // Numeric getters: the stored value is converted to the requested type
+    // (e.g. an integer tag can be read as float). 
+    // They fail if the tag is undefined or the value does not fit the requested type.
     EmGetValueResult getValue(EmBoolType& value) const {
-        MUTEX_LOCK;
-        if (m_value.as_bool == value) {
-            return EmGetValueResult::succeedEqualValue;
-        }
-        value = m_value.as_bool;
-        return EmGetValueResult::succeedNotEqualValue;
+        return getNumber_(value);
     }
 
     EmGetValueResult getValue(EmIntType& value) const {
-        MUTEX_LOCK;
-        if (m_value.as_int == value) {
-            return EmGetValueResult::succeedEqualValue;
-        }
-        value = m_value.as_int;
-        return EmGetValueResult::succeedNotEqualValue;
+        return getNumber_(value);
     }
 
     EmGetValueResult getValue(EmUIntType& value) const {
-        MUTEX_LOCK;
-        if (m_value.as_uint == value) {
-            return EmGetValueResult::succeedEqualValue;
-        }
-        value = m_value.as_uint;
-        return EmGetValueResult::succeedNotEqualValue;
+        return getNumber_(value);
     }
 
     EmGetValueResult getValue(int& value) const {
-        return getValue(reinterpret_cast<EmIntType&>(value));
+        return getNumber_(value);
     }
 
     EmGetValueResult getValue(unsigned int& value) const {
-        return getValue(reinterpret_cast<EmUIntType&>(value));
+        return getNumber_(value);
     }
 
     EmGetValueResult getValue(float& value) const {
-        MUTEX_LOCK;
-        if (static_cast<float>(m_value.as_real) == value) {
-            return EmGetValueResult::succeedEqualValue;
-        }
-        value = static_cast<float>(m_value.as_real);
-        return EmGetValueResult::succeedNotEqualValue;
+        return getNumber_(value);
     }
 
     EmGetValueResult getValue(double& value) const {
-        MUTEX_LOCK;
-        if (static_cast<double>(m_value.as_real) == value) {
-            return EmGetValueResult::succeedEqualValue;
-        }
-        value = static_cast<double>(m_value.as_real);
-        return EmGetValueResult::succeedNotEqualValue;
+        return getNumber_(value);
     }
   
     // EmValue implementation
@@ -396,14 +377,14 @@ public:
             case EmTagValueType::vt_bool:  
                 str.format("%s", m_value.as_bool ? "true" : "false");
                 break;
-            case EmTagValueType::vt_int:   
-                str.format("%d", m_value.as_int);
+            case EmTagValueType::vt_int:
+                str.format("%jd", static_cast<intmax_t>(m_value.as_int));
                 break;
-            case EmTagValueType::vt_uint:  
-                str.format("%ud", m_value.as_uint);
+            case EmTagValueType::vt_uint:
+                str.format("%ju", static_cast<uintmax_t>(m_value.as_uint));
                 break;
-            case EmTagValueType::vt_real:  
-                str.format("%g", m_value.as_real);
+            case EmTagValueType::vt_real:
+                str.format("%g", static_cast<double>(m_value.as_real));
                 break;
             case EmTagValueType::vt_epoch: 
                 str.toTimestamp(m_value.as_epoch);
@@ -418,6 +399,61 @@ public:
 protected:
     // Type traits helper
     template<typename...> static constexpr bool always_false = false;
+
+    // Checks a value fits into the 'N' numeric type
+    template<typename N, typename V>
+    static bool fitsInto_(V v) {
+        if constexpr (std::is_same<N, bool>::value || std::is_floating_point<N>::value) {
+            return true;
+        } else if constexpr (std::is_floating_point<V>::value) {
+            return std::isfinite(v) &&
+                   v >= static_cast<V>(std::numeric_limits<N>::min()) &&
+                   v <= static_cast<V>(std::numeric_limits<N>::max());
+        } else if constexpr (std::is_signed<V>::value) {
+            if (v < 0) {
+                return std::is_signed<N>::value &&
+                       static_cast<intmax_t>(v) >= static_cast<intmax_t>(std::numeric_limits<N>::min());
+            }
+            return static_cast<uintmax_t>(v) <= static_cast<uintmax_t>(std::numeric_limits<N>::max());
+        } else {
+            return static_cast<uintmax_t>(v) <= static_cast<uintmax_t>(std::numeric_limits<N>::max());
+        }
+    }
+
+    // Gets the value converted to the 'N' numeric type
+    template<typename N>
+    EmGetValueResult getNumber_(N& value) const {
+        MUTEX_LOCK;
+        N v;
+        switch (m_type) {
+            case EmTagValueType::vt_bool:
+                v = static_cast<N>(m_value.as_bool);
+                break;
+            case EmTagValueType::vt_int:
+                if (!fitsInto_<N>(m_value.as_int)) return EmGetValueResult::failed;
+                v = static_cast<N>(m_value.as_int);
+                break;
+            case EmTagValueType::vt_uint:
+                if (!fitsInto_<N>(m_value.as_uint)) return EmGetValueResult::failed;
+                v = static_cast<N>(m_value.as_uint);
+                break;
+            case EmTagValueType::vt_real:
+                if (!fitsInto_<N>(m_value.as_real)) return EmGetValueResult::failed;
+                v = static_cast<N>(m_value.as_real);
+                break;
+            case EmTagValueType::vt_epoch:
+                if (!fitsInto_<N>(m_value.as_epoch.value)) return EmGetValueResult::failed;
+                v = static_cast<N>(m_value.as_epoch.value);
+                break;
+            default:
+                return EmGetValueResult::failed; // Undefined value
+        }
+        if (v == value) {
+            return EmGetValueResult::succeedEqualValue;
+        }
+        value = v;
+        return EmGetValueResult::succeedNotEqualValue;
+    }
 
     // The tag value union is used to store the actual value of the tag. 
     union EmTagValueUnion {

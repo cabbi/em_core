@@ -67,12 +67,8 @@ bool EmJsonReader::getString(const char* key,
             return;
         }
 
-        const size_t copyLen = (view.length < (destMaxLen - 1))
-                                ? view.length
-                                : (destMaxLen - 1);
-
-        memcpy(dest, view.data, copyLen);
-        dest[copyLen] = '\0';
+        // Copy decoding escape sequences (truncated if too long)
+        unescapeTo_(view.data, view.length, dest, destMaxLen);
         success = true;
     });
     return success;
@@ -85,8 +81,10 @@ bool EmJsonReader::getItemAsString(const char* key, char* dest, size_t destMaxLe
 
     EmJsonStringView view;
     type = getValueType(key, view, scope);
+    // NOTE: 'destMaxLen' includes the null terminator
     if (type == EmJsonValueType::Undefined ||
-        destMaxLen < view.length) {
+        view.data == nullptr ||
+        view.length >= destMaxLen) {
         return false;
     }
     memcpy(dest, view.data, view.length);
@@ -180,12 +178,16 @@ bool EmJsonReader::getTagValue(const char* key, EmTagValue& dest, const EmJsonIn
     EmJsonValueType valueType = getValueType(key, scope);
     switch (valueType){
         case EmJsonValueType::Integer: {
-                int32_t value;
+                EmIntType value;
+                EmUIntType uValue;
                 if (getInt(key, value, scope)) {
-                    res = dest.setValue(static_cast<EmIntType>(value), true);
+                    res = dest.setValue(value, true);
+                } else if (getInt(key, uValue, scope)) {
+                    // Too big for a signed integer, fits unsigned
+                    res = dest.setValue(uValue, true);
                 } else {
-                    res = false;
-                }                
+                    res = false; // Out of range
+                }
             } break;
         case EmJsonValueType::Real: {
                 float value;

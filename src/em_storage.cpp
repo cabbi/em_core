@@ -326,7 +326,9 @@ bool EmStorage::isSameBytes(const char* key, const void * buf, size_t len) const
 
 size_t EmStorage::getFreeEntriesCount() {
     nvs_stats_t nvs_stats;
-    esp_err_t err = nvs_get_stats(m_name, &nvs_stats);
+    // NOTE: first parameter is the partition label (NULL = default "nvs" partition), not the namespace!
+    //       Free entries are counted for the whole partition.
+    esp_err_t err = nvs_get_stats(NULL, &nvs_stats);
     if (err != ESP_OK) {
         logError<100>("Failed to get nvs statistics");
         return 0;
@@ -348,16 +350,19 @@ const char* EmStorage::getNvsKey(const char* key, EmNvsKeyString& keyBuffer) {
         return key;
     }
 
-    // Key is too long (i.e >= NVS_KEY_NAME_MAX_SIZE). Compute FNV-1a 64-bit Hash
+    // Key is too long (i.e >= NVS_KEY_NAME_MAX_SIZE). Compute the key hash.
+    // NOTE: 'size_t' is 32 bit on ESP32, so only the last 8 hex chars are significant
+    //       (the first 7 are always '0'). This is NOT changed to avoid changing the keys
+    //       of values already stored in NVS (i.e. stored values would be lost).
     size_t hash = calculateHash(key);
 
-    // Convert the 7 bytes (56 bits) into hex (avoids heavy sprintf)
+    // Convert the hash into 15 hex chars (avoids heavy sprintf)
     const char hexChars[] = "0123456789ABCDEF";
     for (int i = 14; i >= 0; --i) {
         keyBuffer.setAt(i, hexChars[hash & 0x0F]);
         hash >>= 4;
     }
-    keyBuffer.setAt(NVS_KEY_NAME_MAX_SIZE-1, 0);
+    keyBuffer.setLen(NVS_KEY_NAME_MAX_SIZE-1);
     return keyBuffer.c_str();
 }
 

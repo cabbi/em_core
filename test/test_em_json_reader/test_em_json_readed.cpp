@@ -106,9 +106,9 @@ void test_int_array()
 
     size_t count =
         reader.getIntArray(
-            arrayScope,
             values,
-            3);
+            3,
+            arrayScope);
 
     TEST_ASSERT_EQUAL(
         3,
@@ -136,8 +136,9 @@ void test_escaped_quotes()
             text,
             sizeof(text)));
 
+    // Escape sequences are decoded
     TEST_ASSERT_EQUAL_STRING(
-        "hello \\\"world\\\"",
+        "hello \"world\"",
         text);
 }
 

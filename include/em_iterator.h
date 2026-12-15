@@ -22,8 +22,12 @@ public:
 template <class T>
 class EmIteratorSession: public EmIterator<T> {
 public:
+    // NOTE: a new session always starts from the first item (i.e. the shared
+    //       iterator is reset once the lock is acquired).
     EmIteratorSession(EmIterator<T>& it, EmMutex& mutex)
-        : m_it(it), m_lock(mutex) {}
+        : m_it(it), m_lock(mutex) {
+        m_it.reset();
+    }
 
     EmIteratorSession(EmIteratorSession&&) noexcept = default;
     EmIteratorSession& operator=(EmIteratorSession&&) noexcept = default;

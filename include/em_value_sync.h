@@ -179,10 +179,12 @@ public:
     }
 
     virtual bool setValue(const T& value, bool doSyncNow) {
-        m_currentValue = value;
         // Set pending write for all items that can be written
         {
             EmIteratorSession<EmSyncItemOfT> it = iterator();
+            // NOTE: set the value while holding the iterator session lock, so a 'doSync'
+            //       running in another task cannot overwrite it while iterating.
+            m_currentValue = value;
             EmSyncItemOfT* pItem = nullptr;
             while (it.next(pItem)) {
                 pItem->setPendingWrite(true);

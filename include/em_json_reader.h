@@ -5,6 +5,9 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cctype>
+#include <cerrno>
+#include <limits>
+#include <type_traits>
 
 #include "em_epoch.h"
 #include "em_string.h"
@@ -37,6 +40,12 @@ struct EmJsonInnerObj {
     }
 };
 
+// Integer type used to parse 'T' (i.e. enums are parsed as their underlying type)
+template<typename T, bool IsEnum = std::is_enum<T>::value>
+struct EmJsonIntegerOf_ { using type = T; };
+template<typename T>
+struct EmJsonIntegerOf_<T, true> { using type = typename std::underlying_type<T>::type; };
+
 struct EmJsonStringView {
     const char* data = nullptr;
     size_t length = 0;
@@ -64,9 +73,13 @@ public:
         return getValueType_(key, &strView, scope);
     }
 
+    // Gets a string value (escape sequences are decoded, '\uXXXX' to UTF-8).
+    // 'destMaxLen' is the 'dest' buffer size (i.e. including the null terminator).
+    // NOTE: if the value is longer than the buffer it will be truncated.
     bool getString(const char* key, char* dest, size_t destMaxLen, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
     bool getString(const char* key, EmStringBase& dest, const EmJsonInnerObj& scope = EmJsonInnerObj()) const {
-        return getString(key, dest.buffer(), dest.capacity(), scope);
+        // Buffer size is capacity + 1 (null terminator)
+        return getString(key, dest.buffer(), dest.capacity() + 1, scope);
     }
     template<typename T>
     bool getInt(const char* key, T& outValue, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
@@ -78,9 +91,12 @@ public:
     bool getEpoch(const char* key, EmEpochBase<T>& dest, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
 
     // Get the object item as string (e.g. an array will be returned as the entire array string)
+    // The item is returned as it is in the JSON document (i.e. no escape sequences decoding).
+    // 'destMaxLen' is the 'dest' buffer size (i.e. including the null terminator).
     bool getItemAsString(const char* key, char* dest, size_t destMaxLen, EmJsonValueType& type, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
     bool getItemAsString(const char* key, EmStringBase& dest, EmJsonValueType& type, const EmJsonInnerObj& scope = EmJsonInnerObj()) const {
-        return getItemAsString(key, dest.buffer(), dest.capacity(), type, scope);
+        // Buffer size is capacity + 1 (null terminator)
+        return getItemAsString(key, dest.buffer(), dest.capacity() + 1, type, scope);
     }
     
     bool getNestedObject(const char* parentKey,
@@ -142,9 +158,7 @@ public:
             if (count < maxStrings) {
                 // Calculate pointer location for current row: destArray[count]
                 char* targetRow = destArray + (count * stringBufferSize);
-                size_t copyLen = MIN(strView.length, stringBufferSize-1);
-                memcpy(targetRow, strView.data, copyLen);
-                targetRow[copyLen] = '\0';
+                unescapeTo_(strView.data, strView.length, targetRow, stringBufferSize);
 
                 count++;
             }
@@ -228,7 +242,8 @@ public:
     template<typename F>
     bool forEachArrayString(const EmJsonInnerObj& arrayScope, EmStringBase& strBuf, F callback) const {
         return forEachArrayString_(arrayScope, [this, callback, &strBuf](EmJsonStringView strView) {
-            strBuf.set(strView.data, strView.length);
+            // Buffer size is capacity + 1 (null terminator)
+            unescapeTo_(strView.data, strView.length, strBuf.buffer(), strBuf.capacity() + 1);
             return callback(strBuf.c_str());
         });
     }
@@ -266,9 +281,9 @@ public:
             return callback(value);
         });
     }
-    template<typename F>
+    template<typename T, typename F>
     bool forEachRootArrayInteger(F callback) const {
-        return forEachArrayInteger(EmJsonInnerObj(), callback);
+        return forEachArrayInteger<T>(EmJsonInnerObj(), callback);
     }
 
     // Iterate array elements of floating point type
@@ -283,9 +298,9 @@ public:
             return callback(value);
         });
     }
-    template<typename F>
+    template<typename T, typename F>
     bool forEachRootArrayFloat(F callback) const {
-        return forEachArrayFloat(EmJsonInnerObj(), callback);
+        return forEachArrayFloat<T>(EmJsonInnerObj(), callback);
     }
 
     // Find a member of an object identified by its key
@@ -352,8 +367,164 @@ public:
     }
 
 protected:
+    // The root scope is the document without leading and trailing white spaces.
+    // An empty (or white spaces only) document returns an invalid scope.
     EmJsonInnerObj getRootScope_() const {
-        return EmJsonInnerObj(0, m_jsonLen - 1);
+        if (!m_jsonStr || m_jsonLen == 0) {
+            return EmJsonInnerObj();
+        }
+        size_t start = 0;
+        size_t end = m_jsonLen - 1;
+        while (start <= end && isJsonSpace_(m_jsonStr[start])) {
+            ++start;
+        }
+        if (start > end) {
+            return EmJsonInnerObj();
+        }
+        while (end > start && isJsonSpace_(m_jsonStr[end])) {
+            --end;
+        }
+        return EmJsonInnerObj(start, end);
+    }
+
+    static bool isJsonSpace_(char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    }
+
+    // Parses an integer (base 10) checking it fits into 'T'.
+    // Returns false if there is no number or the number is out of 'T' range.
+    template<typename T>
+    static bool parseInteger_(const char* str, char** endPtr, T& value) {
+        static_assert(std::is_integral<T>::value, "An integer type is requested for this function.");
+        *endPtr = const_cast<char*>(str);
+        if (std::is_unsigned<T>::value) {
+            // strtoull accepts '-' (i.e. "-1" -> ULLONG_MAX)!
+            if (*str == '-' || !isdigit(static_cast<unsigned char>(*str))) {
+                return false;
+            }
+            errno = 0;
+            const unsigned long long v = strtoull(str, endPtr, 10);
+            if (*endPtr == str || errno == ERANGE ||
+                v > static_cast<unsigned long long>(std::numeric_limits<T>::max())) {
+                return false;
+            }
+            value = static_cast<T>(v);
+            return true;
+        }
+        if (*str != '-' && !isdigit(static_cast<unsigned char>(*str))) {
+            return false;
+        }
+        errno = 0;
+        const long long v = strtoll(str, endPtr, 10);
+        if (*endPtr == str || errno == ERANGE ||
+            v < static_cast<long long>(std::numeric_limits<T>::min()) ||
+            v > static_cast<long long>(std::numeric_limits<T>::max())) {
+            return false;
+        }
+        value = static_cast<T>(v);
+        return true;
+    }
+
+    static bool parseHex4_(const char* p, size_t available, uint32_t& value) {
+        if (available < 4) {
+            return false;
+        }
+        value = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char c = p[i];
+            value <<= 4;
+            if (c >= '0' && c <= '9')      value |= static_cast<uint32_t>(c - '0');
+            else if (c >= 'a' && c <= 'f') value |= static_cast<uint32_t>(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') value |= static_cast<uint32_t>(c - 'A' + 10);
+            else return false;
+        }
+        return true;
+    }
+
+    static size_t encodeUtf8_(uint32_t cp, char* out) {
+        if (cp < 0x80) {
+            out[0] = static_cast<char>(cp);
+            return 1;
+        }
+        if (cp < 0x800) {
+            out[0] = static_cast<char>(0xC0 | (cp >> 6));
+            out[1] = static_cast<char>(0x80 | (cp & 0x3F));
+            return 2;
+        }
+        if (cp < 0x10000) {
+            out[0] = static_cast<char>(0xE0 | (cp >> 12));
+            out[1] = static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out[2] = static_cast<char>(0x80 | (cp & 0x3F));
+            return 3;
+        }
+        out[0] = static_cast<char>(0xF0 | (cp >> 18));
+        out[1] = static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+        out[2] = static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out[3] = static_cast<char>(0x80 | (cp & 0x3F));
+        return 4;
+    }
+
+    // Copies a JSON string content (i.e. without quotes) into 'dest' decoding the escape
+    // sequences ('\uXXXX' and surrogate pairs are converted to UTF-8).
+    // 'destSize' is the 'dest' buffer size (i.e. including the null terminator).
+    // The result is truncated if too long (an escape sequence is never split).
+    // Returns the result length.
+    static size_t unescapeTo_(const char* src, size_t srcLen, char* dest, size_t destSize) {
+        if (!dest || destSize == 0) {
+            return 0;
+        }
+        const size_t maxLen = destSize - 1;
+        size_t o = 0;
+        for (size_t i = 0; i < srcLen && o < maxLen; ++i) {
+            char c = src[i];
+            if (c != '\\' || i + 1 >= srcLen) {
+                dest[o++] = c;
+                continue;
+            }
+            c = src[++i];
+            switch (c) {
+                case 'n': dest[o++] = '\n'; break;
+                case 'r': dest[o++] = '\r'; break;
+                case 't': dest[o++] = '\t'; break;
+                case 'b': dest[o++] = '\b'; break;
+                case 'f': dest[o++] = '\f'; break;
+                case 'u': {
+                    uint32_t cp = 0;
+                    if (!parseHex4_(src + i + 1, srcLen - i - 1, cp)) {
+                        dest[o++] = '?'; // Invalid sequence
+                        break;
+                    }
+                    i += 4; // 'i' at the last hex digit
+                    if (cp >= 0xD800 && cp <= 0xDBFF) {
+                        // High surrogate: must be followed by '\u' low surrogate
+                        uint32_t low = 0;
+                        if (i + 2 < srcLen && src[i + 1] == '\\' && src[i + 2] == 'u' &&
+                            parseHex4_(src + i + 3, srcLen - i - 3, low) &&
+                            low >= 0xDC00 && low <= 0xDFFF) {
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                            i += 6;
+                        } else {
+                            cp = 0xFFFD; // Replacement char
+                        }
+                    } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                        cp = 0xFFFD; // Lone low surrogate
+                    }
+                    char utf8[4];
+                    const size_t n = encodeUtf8_(cp, utf8);
+                    if (o + n > maxLen) {
+                        i = srcLen; // No room: stop (do not split the UTF-8 sequence)
+                        break;
+                    }
+                    memcpy(dest + o, utf8, n);
+                    o += n;
+                } break;
+                default: // '"', '\\', '/' and any other char are copied as they are
+                    dest[o++] = c;
+                    break;
+            }
+        }
+        dest[o] = '\0';
+        return o;
     }
 
     EmJsonValueType getValueType_(const char* key, EmJsonStringView* strView, const EmJsonInnerObj& scope = EmJsonInnerObj()) const;
@@ -451,8 +622,11 @@ protected:
         }
         const char* ptr = m_jsonStr + element.startIdx;
         char* endPtr = NULL;
-        long v = strtol(ptr, &endPtr, 10);
-        
+        typename EmJsonIntegerOf_<T>::type v; // Enums are parsed as their underlying type
+        if (!parseInteger_(ptr, &endPtr, v)) {
+            return false; // Not a number or out of range
+        }
+
         // Avoid cases like "123abc" to return true!
         const char* expectedEnd = m_jsonStr + element.endIdx + 1;
         if (endPtr != expectedEnd) {
@@ -498,7 +672,20 @@ protected:
 
     static int parse2Digits_(const char* p) {
         return (p[0] - '0') * 10 + (p[1] - '0');
-    }    
+    }
+
+    static bool is2Digits_(const char* p) {
+        return isdigit(static_cast<unsigned char>(p[0])) &&
+               isdigit(static_cast<unsigned char>(p[1]));
+    }
+
+    static int daysInMonth_(int year, int month) {
+        static const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        if (month == 2 && ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0)) {
+            return 29;
+        }
+        return days[month - 1];
+    }
 
     static bool isJsonDelimiter_(char c) {
         return c == ',' ||
@@ -523,9 +710,9 @@ bool EmJsonReader::getInt(const char* key, T& outValue, const EmJsonInnerObj& sc
 
     findObjectMember(key, scope, [&](const char* valuePtr) {
             char* endPtr = nullptr;
-            long value = strtol(valuePtr, &endPtr, 10);
-            if (endPtr == valuePtr) {
-                return;
+            typename EmJsonIntegerOf_<T>::type value; // Enums are parsed as their underlying type
+            if (!parseInteger_(valuePtr, &endPtr, value)) {
+                return; // Not a number or out of range
             }
             while (*endPtr == ' ' ||
                    *endPtr == '\t' ||
@@ -540,7 +727,7 @@ bool EmJsonReader::getInt(const char* key, T& outValue, const EmJsonInnerObj& sc
                 return;
             }
 
-            outValue =static_cast<T>(value);
+            outValue = static_cast<T>(value);
             success = true;
         });
 
@@ -577,23 +764,69 @@ inline bool EmJsonReader::getEpoch(const char* key, EmEpochBase<T>& dest, const 
         int hour = 0;
         int minute = 0;
         int second = 0;
+        int offsetSec = 0; // Time zone offset (i.e. local time - UTC)
 
         //
         // Optional time part:
-        // YYYY-MM-DDTHH:MM:SS
-        // YYYY-MM-DD HH:MM:SS
+        // YYYY-MM-DDTHH:MM:SS[.fff][Z|+HH:MM|-HH:MM|+HHMM|-HHMM]
+        // YYYY-MM-DD HH:MM:SS[.fff][Z|+HH:MM|-HH:MM|+HHMM|-HHMM]
+        // NOTE: no time zone means UTC
         //
-        if (view.length >= 19 && (ts[10] == 'T' || ts[10] == ' ')) {
+        if (view.length > 10) {
+            if (view.length < 19 || (ts[10] != 'T' && ts[10] != ' ') ||
+                !is2Digits_(&ts[11]) || ts[13] != ':' ||
+                !is2Digits_(&ts[14]) || ts[16] != ':' ||
+                !is2Digits_(&ts[17])) {
+                return; // Malformed time
+            }
             hour = parse2Digits_(&ts[11]);
             minute = parse2Digits_(&ts[14]);
             second = parse2Digits_(&ts[17]);
+
+            size_t i = 19;
+            // Optional fraction of seconds (ignored)
+            if (i < view.length && ts[i] == '.') {
+                ++i;
+                while (i < view.length && isdigit(static_cast<unsigned char>(ts[i]))) {
+                    ++i;
+                }
+            }
+            // Optional time zone
+            if (i < view.length) {
+                if (ts[i] == 'Z' || ts[i] == 'z') {
+                    ++i;
+                } else if (ts[i] == '+' || ts[i] == '-') {
+                    const int sign = ts[i] == '+' ? 1 : -1;
+                    ++i;
+                    if (i + 2 > view.length || !is2Digits_(&ts[i])) {
+                        return; // Malformed time zone
+                    }
+                    const int offH = parse2Digits_(&ts[i]);
+                    i += 2;
+                    int offM = 0;
+                    if (i < view.length && ts[i] == ':') {
+                        ++i;
+                    }
+                    if (i + 2 <= view.length && is2Digits_(&ts[i])) {
+                        offM = parse2Digits_(&ts[i]);
+                        i += 2;
+                    }
+                    if (offH > 23 || offM > 59) {
+                        return; // Malformed time zone
+                    }
+                    offsetSec = sign * (offH * 3600 + offM * 60);
+                }
+            }
+            if (i != view.length) {
+                return; // Unexpected trailing chars
+            }
         }
 
         if (year < 1970 ||
             month < 1 ||
             month > 12 ||
             day < 1 ||
-            day > 31 ||
+            day > daysInMonth_(year, month) ||
             hour > 23 ||
             minute > 59 ||
             second > 60)
@@ -615,10 +848,16 @@ inline bool EmJsonReader::getEpoch(const char* key, EmEpochBase<T>& dest, const 
             (year / 400) -
             719469;
 
-        dest.value = (T)(daysSinceEpoch * 86400) +
-                        (hour * 3600) +
-                        (minute * 60) +
-                        second;
+        // NOTE: computed as 64 bit to handle the time zone offset (i.e. might be negative)
+        const int64_t utcSeconds = static_cast<int64_t>(daysSinceEpoch) * 86400 +
+                                   (hour * 3600) +
+                                   (minute * 60) +
+                                   second -
+                                   offsetSec;
+        if (utcSeconds < 0) {
+            return;
+        }
+        dest.value = static_cast<T>(utcSeconds);
         success = true;
     });
     return success;
@@ -631,6 +870,11 @@ inline bool EmJsonReader::forEachArrayElement(const EmJsonInnerObj& arrayScope, 
     }
 
     const EmJsonInnerObj actualScope = arrayScope.isValid() ? arrayScope : getRootScope_();
+    if (!actualScope.isValid() ||
+        m_jsonStr[actualScope.startIdx] != '[' ||
+        m_jsonStr[actualScope.endIdx] != ']') {
+        return false; // Not an array
+    }
 
     size_t pos = actualScope.startIdx + 1; // skip '['
     while (pos < actualScope.endIdx) {
@@ -724,7 +968,12 @@ inline bool EmJsonReader::forEachArrayElement(const EmJsonInnerObj& arrayScope, 
             ++pos;
         }
 
-        element.endIdx = pos - 1;
+        // Trim trailing white spaces (e.g. "[1 , 2]")
+        size_t endIdx = pos - 1;
+        while (endIdx > element.startIdx && isJsonSpace_(m_jsonStr[endIdx])) {
+            --endIdx;
+        }
+        element.endIdx = endIdx;
 
         if (!callback(element)) {
             return false;
@@ -737,6 +986,10 @@ template<typename F>
 inline bool EmJsonReader::forEachObjectMember(const EmJsonInnerObj& objectScope, F callback) const {
     if (!m_jsonStr || !objectScope.isValid()) {
         return true;
+    }
+    if (m_jsonStr[objectScope.startIdx] != '{' ||
+        m_jsonStr[objectScope.endIdx] != '}') {
+        return false; // Not an object
     }
 
     size_t pos = objectScope.startIdx + 1; // skip '{'
