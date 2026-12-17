@@ -160,24 +160,23 @@ public:
         clear_();
     }
 
+    // NOTE: the value is converted from its current type (e.g. an integer value read as
+    //       real, as it happens for JSON whole numbers like 20 instead of 20.0), never
+    //       reinterpreted. Returns 0 (false) if undefined or out of the target range.
     EmBoolType asBool() const {
-        MUTEX_LOCK;
-        return static_cast<EmBoolType>(m_value.as_bool);
+        return asNumber_<EmBoolType>();
     }
 
     EmIntType asInt() const {
-        MUTEX_LOCK;
-        return static_cast<EmIntType>(m_value.as_int);
+        return asNumber_<EmIntType>();
     }
 
     EmUIntType asUInt() const {
-        MUTEX_LOCK;
-        return static_cast<EmUIntType>(m_value.as_uint);
+        return asNumber_<EmUIntType>();
     }
 
     EmRealType asReal() const {
-        MUTEX_LOCK;
-        return static_cast<EmRealType>(m_value.as_real);
+        return asNumber_<EmRealType>();
     }
 
     EmEpochType asEpoch() const {
@@ -423,6 +422,16 @@ protected:
         } else {
             return static_cast<uintmax_t>(v) <= static_cast<uintmax_t>(std::numeric_limits<N>::max());
         }
+    }
+
+    // Gets the value converted to the 'N' numeric type, 0 if not convertible
+    template<typename N>
+    N asNumber_() const {
+        N v = N();
+        if (getNumber_(v) == EmGetValueResult::failed) {
+            return N();
+        }
+        return v;
     }
 
     // Gets the value converted to the 'N' numeric type

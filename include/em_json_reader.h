@@ -983,9 +983,14 @@ inline bool EmJsonReader::forEachArrayElement(const EmJsonInnerObj& arrayScope, 
 }
 
 template<typename F>
-inline bool EmJsonReader::forEachObjectMember(const EmJsonInnerObj& objectScope, F callback) const {
-    if (!m_jsonStr || !objectScope.isValid()) {
+inline bool EmJsonReader::forEachObjectMember(const EmJsonInnerObj& scope, F callback) const {
+    if (!m_jsonStr) {
         return true;
+    }
+    // Default (invalid) scope means the root object, as for the getters and array iteration
+    const EmJsonInnerObj objectScope = scope.isValid() ? scope : getRootScope_();
+    if (!objectScope.isValid()) {
+        return true; // Empty document: nothing to iterate
     }
     if (m_jsonStr[objectScope.startIdx] != '{' ||
         m_jsonStr[objectScope.endIdx] != '}') {

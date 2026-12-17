@@ -5,17 +5,28 @@
 
 #ifdef EM_STD_LIB // Need standard library 
 
+#include <stdlib.h>
+#include <string.h>
+
 #include "esp_heap_caps.h"
 #include "em_tag_value.h"
 
 
 // The abstract tag class that provides synchronizable value identified by a string id.
-// Tags are syncable and updatable. Sync and Update is called from a tag list on its update. 
-class EmTagBase: public EmSyncValue<EmValue<EmTagValue>, EmTagValue>, 
+// Tags are syncable and updatable. Sync and Update is called from a tag list on its update.
+//
+// A tag can have optional attributes: app specific key/value pairs (e.g. group, name, unit
+// of measure) kept as a JSON object string, e.g. {"group":"Overview","uom":"C"}.
+// Use 'EmTagAttributes' and 'EmAttrTag' (em_tag_attributes.h) to define them.
+class EmTagBase: public EmSyncValue<EmValue<EmTagValue>, EmTagValue>,
                  public EmUpdatable {
 public:
     EmTagBase(EmSyncFlags flags)
      : EmSyncValue<EmValue<EmTagValue>, EmTagValue>(flags) {}
+
+    virtual ~EmTagBase() {
+        free(m_attributes);
+    }
 
     // No default copy and move constructor and assignment
     EmTagBase(const EmTagBase& other) = delete;
@@ -25,6 +36,39 @@ public:
 
     // Base methods to be implemented by derived classes
     virtual const char* getId() const = 0;
+
+    // The tag attributes as JSON object string, nullptr if the tag has no attributes
+    const char* getAttributes() const {
+        return m_attributes;
+    }
+
+    bool hasAttributes() const {
+        return m_attributes != nullptr;
+    }
+
+    // Sets the tag attributes from a JSON object string (copied to an exactly sized heap
+    // buffer). nullptr or an empty string removes the attributes.
+    // Returns false (attributes unchanged) if 'json' is not an object or allocation fails.
+    // NOTE: not thread safe, set attributes on tag construction/setup, before tags are used.
+    bool setAttributes(const char* json) {
+        if (json == nullptr || json[0] == '\0') {
+            free(m_attributes);
+            m_attributes = nullptr;
+            return true;
+        }
+        const size_t len = strlen(json);
+        if (json[0] != '{' || json[len-1] != '}') {
+            return false; // Not a JSON object
+        }
+        char* copy = static_cast<char*>(malloc(len + 1));
+        if (copy == nullptr) {
+            return false;
+        }
+        memcpy(copy, json, len + 1);
+        free(m_attributes);
+        m_attributes = copy;
+        return true;
+    }
 
     // 'EmValue' interface to be implemented by derived classes
     virtual EmGetValueResult getValue(EmTagValue& value) const = 0;
@@ -65,6 +109,9 @@ public:
         }
         return res;
     }
+
+private:
+    char* m_attributes = nullptr; // JSON object string (heap) or nullptr
 };
 
 class EmTagsAdd;
