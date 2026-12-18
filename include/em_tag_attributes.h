@@ -75,6 +75,25 @@ public:
         return *this;
     }
 
+    // Null value
+    EmTagAttributes& addNull(const char* key) {
+        m_writer.addNull(key);
+        return *this;
+    }
+
+    // Opens a nested object: attributes added next go into it, until 'end' is called.
+    // Example: .beginObject("values").beginObject("Off").add("value", 1).end().end()
+    EmTagAttributes& beginObject(const char* key) {
+        m_writer.beginObject(key);
+        return *this;
+    }
+
+    // Closes the last opened nested object
+    EmTagAttributes& end() {
+        m_writer.end();
+        return *this;
+    }
+
     // True if any attribute could not be added (e.g. JSON too long, empty key)
     bool hasError() const {
         return m_writer.hasError();

@@ -256,7 +256,20 @@ public:
 
     virtual size_t count() const {
         return m_tagList.count();
-    } 
+    }
+
+    // The attributes of the first group tag having them (i.e. tags sharing the same id
+    // share the attributes, so they need to be set on one of them only), nullptr if none.
+    const char* getAttributes() {
+        EmIteratorSession<EmTagBase> it = iterator();
+        EmTagBase* pTag = nullptr;
+        while (it.next(pTag)) {
+            if (pTag->hasAttributes()) {
+                return pTag->getAttributes();
+            }
+        }
+        return nullptr;
+    }
 };
 
 // Abstract class used to define a tag list that allows adding tags.
@@ -290,7 +303,16 @@ public:
     }
 
     virtual size_t count() const { return m_groups.count(); }
-    
+
+    // Calls 'callback(EmTagSyncGroup& group)' for each tag group (i.e. each tag id)
+    // NOTE: groups are expected to be added on startup only (i.e. before iterating them)
+    template<typename F>
+    void forEachGroup(F callback) {
+        for(auto& group : m_groups) {
+            callback(static_cast<EmTagSyncGroup&>(group));
+        }
+    }
+
     virtual void add(EmTagBase& tag) override { 
         EmTagSyncGroup* group;
         add(tag, group);
